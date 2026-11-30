@@ -3,6 +3,7 @@ package htmlbag
 import (
 	"bytes"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -131,12 +132,49 @@ func TestHorizontalScaleLeavesLetterSpacing(t *testing.T) {
 	}
 }
 
+// tzOperands returns the operands of the Tz operators in the unfiltered
+// streams of pdf, the page content when it is written with CompressLevel 0.
+// Filtered streams such as the always compressed font files are skipped:
+// their bytes can contain "Tz" by chance.
+func tzOperands(pdf []byte) []string {
+	var ops []string
+	rest := pdf
+	for {
+		start := bytes.Index(rest, []byte("stream\n"))
+		if start < 0 {
+			return ops
+		}
+		end := bytes.Index(rest[start:], []byte("endstream"))
+		if end < 0 {
+			return ops
+		}
+		dict := rest[:start]
+		if d := bytes.LastIndex(dict, []byte("<<")); d >= 0 {
+			dict = dict[d:]
+		}
+		if !bytes.Contains(dict, []byte("/Filter")) {
+			for _, m := range tzOperator.FindAllSubmatch(rest[start:start+end], -1) {
+				ops = append(ops, string(m[1]))
+			}
+		}
+		rest = rest[start+end+len("endstream"):]
+	}
+}
+
+var tzOperator = regexp.MustCompile(`(?:^|\s)(-?[0-9.]+)\s+Tz\b`)
+
 func TestHorizontalScalePDF(t *testing.T) {
 	html := `<p>` + strings.Repeat("words ", 30) + `</p>`
-	plain := renderLineModelPDF(t, ``, html, nil)
-	if bytes.Contains(plain, []byte("Tz")) && !bytes.Contains(plain, []byte("100 Tz")) {
-		t.Fatal("a document without the property writes a horizontal scale")
+	uncompressed := func(cb *CSSBuilder) { cb.frontend.Doc.CompressLevel = 0 }
+	for _, op := range tzOperands(renderLineModelPDF(t, ``, html, uncompressed)) {
+		if op != "100" {
+			t.Fatalf("a document without the property writes a horizontal scale of %s", op)
+		}
 	}
+	if ops := tzOperands(renderLineModelPDF(t, `p{-bag-horizontal-scale:90%}`, html, uncompressed)); !slices.Contains(ops, "90") {
+		t.Fatalf("a scale of 90%% writes the Tz operands %v, want 90 among them", ops)
+	}
+	plain := renderLineModelPDF(t, ``, html, nil)
 	if one := renderLineModelPDF(t, `p{-bag-horizontal-scale:100%}`, html, nil); !bytes.Equal(plain, one) {
 		t.Error("a scale of 100% changes the PDF")
 	}
