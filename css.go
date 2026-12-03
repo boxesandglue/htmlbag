@@ -723,19 +723,14 @@ func stripImportant(toks tokenstream) tokenstream {
 	return out
 }
 
+// trimSpace removes the whitespace tokens at both ends of toks.
 func trimSpace(toks tokenstream) tokenstream {
-	i := 0
-	for {
-		if i == len(toks) {
-			break
-		}
-		if t := toks[i]; t.Type == scanner.S {
-			i++
-		} else {
-			break
-		}
+	for len(toks) > 0 && toks[0].Type == scanner.S {
+		toks = toks[1:]
 	}
-	toks = toks[i:]
+	for len(toks) > 0 && toks[len(toks)-1].Type == scanner.S {
+		toks = toks[:len(toks)-1]
+	}
 	return toks
 }
 
@@ -843,7 +838,9 @@ outer:
 		}
 	}
 	if colon > 0 {
-		b.rules = append(b.rules, qrule{key: toks[start:colon], value: stripImportant(toks[colon+1:])})
+		// The last declaration of a block may go without a semicolon;
+		// trim it like the declarations that end in one.
+		b.rules = append(b.rules, qrule{key: trimSpace(toks[start:colon]), value: stripImportant(trimSpace(toks[colon+1:]))})
 	}
 	return b
 }

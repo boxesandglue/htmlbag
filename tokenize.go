@@ -12,119 +12,91 @@ import (
 // tokenizeAndApplyImport converts a CSS string to a Tokenstream. Also read
 // linked (@import) stylesheets.
 func (c *CSS) tokenizeAndApplyImport(css string) (tokenstream, error) {
-	var tokens tokenstream
-	tokens = tokenizeCSSString(css)
-
-	var finalTokens []*scanner.Token
-
-	for i := 0; i < len(tokens); i++ {
-		tok := tokens[i]
-		if tok.Type == scanner.AtKeyword && tok.Value == "import" {
-			i++
-			for {
-				if tokens[i].Type == scanner.S {
-					i++
-				} else {
-					break
-				}
-			}
-			importvalue := tokens[i]
-			toks, err := c.tokenizeCSSFile(importvalue.Value)
-			if err != nil {
-				return nil, err
-			}
-			// if the last token of the imported file is a space, remove it.
-			lasttoc := toks[len(toks)-1]
-			if lasttoc.Type == scanner.S {
-				finalTokens = append(toks[:len(toks)-1], finalTokens...)
-			} else {
-				finalTokens = append(toks, finalTokens...)
-			}
-			// hopefully there is no keyword before the semicolon
-			for {
-				i++
-				if i >= len(tokens) {
-					break
-				}
-				if tokens[i].Value == ";" {
-					break
-				}
-			}
-		} else {
-			finalTokens = append(finalTokens, tok)
-		}
-	}
-
-	return finalTokens, nil
+	return c.applyImports(tokenizeCSSString(css), false)
 }
 
 // tokenizeCSSFile converts a CSS file into a Tokenstream and applies import
-// statements.
+// statements. url() values are rewritten to absolute paths while the
+// file's directory is on the dir stack.
 func (c *CSS) tokenizeCSSFile(filename string) (tokenstream, error) {
 	if filename == "" {
 		return nil, fmt.Errorf("tokenizeCSSFile: no filename given")
 	}
-	var tokens tokenstream
-	var err error
 	dir, fn := filepath.Split(filename)
 	c.PushDir(dir)
+	defer c.PopDir()
 	loc, err := c.findFile(fn)
 	if err != nil {
 		return nil, err
 	}
-	tokens, err = parseCSSBody(loc)
+	tokens, err := parseCSSBody(loc)
 	if err != nil {
 		return nil, err
 	}
+	return c.applyImports(tokens, true)
+}
 
-	var finalTokens []*scanner.Token
-
+// applyImports replaces each @import statement by the tokens of the
+// imported stylesheet. The imported rules go in front of the rules of the
+// importing sheet, several imports in the order they are written, so that
+// the cascade sees them in the order the CSS specification gives: earlier
+// imports, later imports, then the sheet's own rules. With rewriteURIs,
+// url() values are resolved against the top of the dir stack.
+//
+// Removing an @import leaves the whitespace around it behind, so the
+// result has runs of whitespace collapsed again: consumeBlock skips a
+// single whitespace token between two rules, and a second one would make
+// the next at-rule (for example @page) start with whitespace instead of
+// its keyword.
+func (c *CSS) applyImports(tokens tokenstream, rewriteURIs bool) (tokenstream, error) {
+	var imported, rest tokenstream
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
-		if tok.Type == scanner.AtKeyword && tok.Value == "import" {
+		switch {
+		case tok.Type == scanner.AtKeyword && tok.Value == "import":
 			i++
-			for {
-				if tokens[i].Type == scanner.S {
-					i++
-				} else {
-					break
-				}
+			for i < len(tokens) && tokens[i].Type == scanner.S {
+				i++
 			}
-			importvalue := tokens[i]
-			toks, err := c.tokenizeCSSFile(importvalue.Value)
+			if i == len(tokens) {
+				break
+			}
+			toks, err := c.tokenizeCSSFile(tokens[i].Value)
 			if err != nil {
 				return nil, err
 			}
-			// if the last token of the imported file is a space, remove it.
-			lasttoc := toks[len(toks)-1]
-			if lasttoc.Type == scanner.S {
-				finalTokens = append(toks[:len(toks)-1], finalTokens...)
-			} else {
-				finalTokens = append(toks, finalTokens...)
-			}
-			// hopefully there is no keyword before the semicolon
-			for {
+			imported = append(imported, toks...)
+			imported = append(imported, &scanner.Token{Type: scanner.S, Value: "\n"})
+			// Skip to the end of the statement (media queries after
+			// the URL are not supported).
+			for i < len(tokens) && tokens[i].Value != ";" {
 				i++
-				if i >= len(tokens) {
-					break
-				}
-				if tokens[i].Value == ";" {
-					break
-				}
 			}
-		} else if tok.Type == scanner.URI {
+		case rewriteURIs && tok.Type == scanner.URI:
 			fs, err := c.findFile(tok.Value)
 			if err != nil {
 				return nil, err
 			}
 			tok.Value = fs
-			finalTokens = append(finalTokens, tok)
-		} else {
-			finalTokens = append(finalTokens, tok)
+			rest = append(rest, tok)
+		default:
+			rest = append(rest, tok)
 		}
 	}
-	c.PopDir()
-	return finalTokens, nil
+	return collapseSpace(append(imported, rest...)), nil
+}
+
+// collapseSpace drops whitespace tokens at the start and every whitespace
+// token that follows another one.
+func collapseSpace(tokens tokenstream) tokenstream {
+	out := tokens[:0]
+	for _, tok := range tokens {
+		if tok.Type == scanner.S && (len(out) == 0 || out[len(out)-1].Type == scanner.S) {
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
 }
 
 func parseCSSBody(filename string) (tokenstream, error) {
