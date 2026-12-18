@@ -2187,20 +2187,12 @@ func (cb *CSSBuilder) outputBlockSplit(blockVL *node.VList, fc *flowCursor) erro
 		steps := append(append([]frontend.ParagraphTailStep{}, history...), step)
 		// Strip the htmlbag-private sentinels around the frontend call:
 		// they would hit the strict unknown-setting default in Mknodes.
-		pbi, hasPBI := splitTe.Settings[settingPageBreakInside]
-		delete(splitTe.Settings, settingPageBreakInside)
-		ch, hasCH := splitTe.Settings[settingCSSHeight]
-		delete(splitTe.Settings, settingCSSHeight)
-		bm, hasBM := splitTe.Settings[settingBookmark]
-		delete(splitTe.Settings, settingBookmark)
-		lt, hasLT := splitTe.Settings[settingLangTag]
-		delete(splitTe.Settings, settingLangTag)
-		restoreTrace := captureTraceSettings(splitTe)
+		restorePrivate := capturePrivateSettings(splitTe)
 		// The side paddings are the box's, as in buildVlistInternal.
 		restorePadding := captureSidePadding(splitTe)
 		tailVL, err := cb.frontend.FormatParagraphTail(splitTe, steps, newTeWidth)
 		restorePadding()
-		restoreTrace()
+		restorePrivate()
 		if err == nil && tailVL != nil {
 			// The block's first line was placed already.
 			trimLines(tailVL, textBoxTrim{end: cb.trims[splitTe].end})
@@ -2208,18 +2200,6 @@ func (cb *CSSBuilder) outputBlockSplit(blockVL *node.VList, fc *flowCursor) erro
 			if fc.snapped(blockVL) {
 				fc.snapLines(cb, tailVL)
 			}
-		}
-		if hasPBI {
-			splitTe.Settings[settingPageBreakInside] = pbi
-		}
-		if hasCH {
-			splitTe.Settings[settingCSSHeight] = ch
-		}
-		if hasBM {
-			splitTe.Settings[settingBookmark] = bm
-		}
-		if hasLT {
-			splitTe.Settings[settingLangTag] = lt
 		}
 		if err != nil || tailVL == nil {
 			bag.Logger.Debug("width reflow of splittable block failed, keeping built width", "error", err)

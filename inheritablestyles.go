@@ -78,7 +78,7 @@ const settingFixedHeight frontend.SettingType = -10
 // settingTraceBoxModel marks an element whose -bag-trace is boxmodel, so its
 // box gets the box model overlay without the global CSSBuilder.TraceBoxModel.
 // Read into HTMLValues where the box is built, and captured from the Text and
-// its inline children before FormatParagraph (captureTraceSettings).
+// its inline children before FormatParagraph (capturePrivateSettings).
 const settingTraceBoxModel frontend.SettingType = -11
 
 // settingTraceLineGrid marks an element whose -bag-trace has linegrid, so that
@@ -88,7 +88,7 @@ const settingTraceLineGrid frontend.SettingType = -12
 
 // settingTransparency carries 1 minus the CSS opacity of an element to the
 // place where its box is built (HTMLValues.Transparency). Like the trace marks
-// it must not reach FormatParagraph, see captureTraceSettings.
+// it must not reach FormatParagraph, see capturePrivateSettings.
 const settingTransparency frontend.SettingType = -14
 
 // settingBackgroundBelow carries the backgrounds that show through a
@@ -111,6 +111,46 @@ const (
 	settingFloatBands frontend.SettingType = -7
 	settingFlowRoot   frontend.SettingType = -8
 )
+
+// capturePrivateSettings removes htmlbag's own settings, the negative ones
+// above, from te and every Text inline in it, and returns the restore. It goes
+// right before frontend formats a Text, whose strict settings switch rejects a
+// type it does not know: applySettings stamps them wherever they are declared,
+// a <span> included, and whoever makes use of one has read it by then.
+// Captured rather than consumed, because the same Text is formatted more than
+// once: a table cell measures min/max/final, a page-width reflow rebuilds the
+// page.
+func capturePrivateSettings(te *frontend.Text) func() {
+	type saved struct {
+		settings frontend.TypesettingSettings
+		key      frontend.SettingType
+		value    any
+	}
+	var taken []saved
+	var walk func(t *frontend.Text)
+	walk = func(t *frontend.Text) {
+		if t == nil {
+			return
+		}
+		for k, v := range t.Settings {
+			if k < 0 {
+				taken = append(taken, saved{t.Settings, k, v})
+				delete(t.Settings, k)
+			}
+		}
+		for _, itm := range t.Items {
+			if inner, ok := itm.(*frontend.Text); ok {
+				walk(inner)
+			}
+		}
+	}
+	walk(te)
+	return func() {
+		for _, s := range taken {
+			s.settings[s.key] = s.value
+		}
+	}
+}
 
 const attrFloat = "float"
 

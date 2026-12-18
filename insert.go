@@ -432,7 +432,9 @@ func (cb *CSSBuilder) makeFootnoteCall(parentSettings frontend.TypesettingSettin
 // appearance via rules on .footnote / fn directly. No magic resizing.
 func (cb *CSSBuilder) formatFootnoteBody(rawBody *frontend.Text, number int, width bag.ScaledPoint) (*node.VList, error) {
 	rawBody.Items = append([]any{strconv.Itoa(number) + ". "}, rawBody.Items...)
+	restorePrivate := capturePrivateSettings(rawBody)
 	vl, _, err := cb.frontend.FormatParagraph(rawBody, width)
+	restorePrivate()
 	if err != nil {
 		return nil, err
 	}

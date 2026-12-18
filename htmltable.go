@@ -88,8 +88,8 @@ func (cb *CSSBuilder) buildTable(te *frontend.Text, wd bag.ScaledPoint) (*node.V
 
 	// A cell's content that goes to BuildTable as a Text is formatted by
 	// frontend, whose strict settings switch rejects htmlbag's own sentinels.
-	// The float/clear pair is stripped where that content is collected and put
-	// back here, once the table is built: a width-change rebuild has to see the
+	// They are stripped where that content is collected and put back here,
+	// once the table is built: a width-change rebuild has to see the
 	// same input again.
 	savedRestores := cb.tableRestores
 	cb.tableRestores = nil
@@ -617,7 +617,7 @@ func (cb *CSSBuilder) buildTD(te *frontend.Text, row *frontend.TableRow, isHeade
 				cb.tableInserts = append(cb.tableInserts, bottomFls...)
 			}
 			// As in a paragraph, the inline-id markers must not reach
-			// Mknodes. Put back with the float sentinels, for a rebuild.
+			// Mknodes. Put back with the private settings, for a rebuild.
 			idx, restore := takeAnchorMarkers(t)
 			anchors = append(anchors, idx...)
 			cb.tableRestores = append(cb.tableRestores, restore)
@@ -627,11 +627,12 @@ func (cb *CSSBuilder) buildTD(te *frontend.Text, row *frontend.TableRow, isHeade
 			// would apply its vertical margins too, which a cell's plain
 			// paragraph never had, so the copy it wraps goes without them.
 			// Its background and borders are the same: only a block draws a
-			// child's, so a shaded paragraph in a cell came out plain. The
+			// child's, so a shaded paragraph in a cell came out plain. So are
+			// its height and opacity, see hasBoxSetting. The
 			// cell's own text run carries the cell's decoration but no tag,
 			// and the cell already draws that.
 			_, hasTag := t.Settings[frontend.SettingDebug]
-			if isBox, _ := t.Settings[frontend.SettingBox].(bool); !isBox && (hasSideMargin(t) || hasTag && hasVisibleDecoration(t.Settings)) {
+			if isBox, _ := t.Settings[frontend.SettingBox].(bool); !isBox && (hasSideMargin(t) || hasTag && (hasVisibleDecoration(t.Settings) || hasBoxSetting(t.Settings))) {
 				p := &frontend.Text{Settings: maps.Clone(t.Settings), Items: t.Items}
 				delete(p.Settings, frontend.SettingMarginTop)
 				delete(p.Settings, frontend.SettingMarginBottom)
@@ -644,11 +645,12 @@ func (cb *CSSBuilder) buildTD(te *frontend.Text, row *frontend.TableRow, isHeade
 				t = box
 			}
 			// Anything but a box reaches frontend as a Text and is formatted
-			// there, so htmlbag's float sentinels have to come off first. A box
-			// goes through CreateVlist, which handles them — and can still float
-			// what is inside it.
+			// there, so htmlbag's private settings have to come off first: what
+			// is left of them has no effect in a cell. A box goes through
+			// CreateVlist, which handles them, and can still float what is
+			// inside it.
 			if isBox, _ := t.Settings[frontend.SettingBox].(bool); !isBox {
-				cb.tableRestores = append(cb.tableRestores, captureInlineFloatSettings(t))
+				cb.tableRestores = append(cb.tableRestores, capturePrivateSettings(t))
 			}
 
 			// For box elements (ul, ol, div, etc.), create a FormatToVList function
@@ -780,6 +782,18 @@ func figureInLine(ftv frontend.FormatToVList, fig *document.StructureElement) fr
 func hasSideMargin(t *frontend.Text) bool {
 	for _, k := range []frontend.SettingType{frontend.SettingMarginLeft, frontend.SettingMarginRight} {
 		if v, ok := t.Settings[k].(bag.ScaledPoint); ok && v != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// hasBoxSetting reports whether settings has a private setting that only the
+// box of a block draws or makes room for: a height, an opacity or the box
+// model trace.
+func hasBoxSetting(settings frontend.TypesettingSettings) bool {
+	for _, k := range []frontend.SettingType{settingCSSHeight, settingTransparency, settingTraceBoxModel} {
+		if _, ok := settings[k]; ok {
 			return true
 		}
 	}

@@ -93,6 +93,8 @@ func TestOpacityBlocks(t *testing.T) {
 		{"svg image in percent", `<p>A <img style="opacity: .5; width: 10%" src="testdata/float.svg"></p>`, []string{"0_5"}},
 		{"svg image alone in a cell", `<table><tr><td><img style="opacity: .5; width: 50%" src="testdata/float.svg"></td></tr></table>`, []string{"0_5"}},
 		{"cell", `<table><tr><td style="opacity: .5">A</td></tr></table>`, nil},
+		{"block in a cell", `<table><tr><td><p style="opacity: .5">A</p></td></tr></table>`, []string{"0_5"}},
+		{"span in a cell", `<table><tr><td>A <span style="opacity: .5">B</span></td></tr></table>`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := renderOpacityPDF(t, `<html><body>`+tc.html+`</body></html>`)

@@ -1132,34 +1132,6 @@ func captureFloatSettings(settings frontend.TypesettingSettings) func() {
 	}
 }
 
-// captureInlineFloatSettings does the same for a paragraph and everything
-// inline inside it. A float is only recognised as a child of a block container,
-// so one written on a <span> stays in flow — but ApplySettings has still stamped
-// the sentinel on that span's Text, which goes straight into FormatParagraph's
-// strict switch. Only for a paragraph: on a container this would reach the
-// children, and the child that IS the float would stop being one.
-func captureInlineFloatSettings(te *frontend.Text) func() {
-	var restores []func()
-	var walk func(t *frontend.Text)
-	walk = func(t *frontend.Text) {
-		if t == nil {
-			return
-		}
-		restores = append(restores, captureFloatSettings(t.Settings))
-		for _, itm := range t.Items {
-			if inner, ok := itm.(*frontend.Text); ok {
-				walk(inner)
-			}
-		}
-	}
-	walk(te)
-	return func() {
-		for _, restore := range restores {
-			restore()
-		}
-	}
-}
-
 // restoreSettings snapshots the given keys and returns the restore, putting
 // back what was there — including nothing at all.
 func restoreSettings(settings frontend.TypesettingSettings, keys []frontend.SettingType) func() {

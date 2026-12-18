@@ -1015,49 +1015,6 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 	// same Text again.
 	restoreSidePadding := captureSidePadding(te)
 
-	// Capture-and-strip settingPageBreakInside before FormatParagraph.
-	// Block-level Text that only contains inline children reaches the leaf
-	// branch (HTMLNodeToText leaves SettingBox off because cur flips to
-	// ModeHorizontal after inline content), so the box branch above never
-	// sees the sentinel for those blocks. The negative sentinel would
-	// otherwise hit the strict "unknown setting" default inside
-	// FormatParagraph → Mknodes → BuildNodelistFromString.
-	pbi, hasPBI := te.Settings[settingPageBreakInside]
-	if hasPBI {
-		delete(te.Settings, settingPageBreakInside)
-	}
-
-	// Capture-and-strip settingCSSHeight for the same reason: a block with
-	// only inline content (e.g. <div style="height: 85mm">text</div>) has
-	// SettingBox off and reaches this leaf branch. The declared height is
-	// applied to the finished VList below.
-	var cssHeight bag.ScaledPoint
-	cssHeightRaw, hasCSSHeight := te.Settings[settingCSSHeight]
-	if hasCSSHeight {
-		delete(te.Settings, settingCSSHeight)
-		cssHeight, _ = cssHeightRaw.(bag.ScaledPoint)
-	}
-
-	// Capture-and-strip the float/clear sentinels, here and on every inline Text
-	// inside this paragraph. They describe an element rather than its lines, and
-	// ApplySettings stamps them wherever they are declared — including on a
-	// <span>, which has no route through the container branch at all and would
-	// take its htmlbag-private SettingType straight into FormatParagraph's
-	// strict switch. Restored after the paragraph is built: a table cell's
-	// measuring passes and a page-width reflow format this same Text again.
-	defer captureInlineFloatSettings(te)()
-	// The trace mark too, read into hv above.
-	defer captureTraceSettings(te)()
-
-	// Same convention for -bag-bookmark, which the container branch strips for
-	// its children but a float's own Text never passes through: buildFloat
-	// formats it directly.
-	bookmark, hasBookmark := te.Settings[settingBookmark]
-	if hasBookmark {
-		delete(te.Settings, settingBookmark)
-		defer func() { te.Settings[settingBookmark] = bookmark }()
-	}
-
 	// Inside a float's band: the lines this paragraph contributes have to keep
 	// clear of the float, which is the linebreaker's own per-row inset, a
 	// staircase per side that follows the floats beside it. The row count is resolved here rather than in the container,
@@ -1126,7 +1083,16 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 	}
 
 	// FormatParagraph -> Mknodes handles SettingPrepend (e.g., bullet points).
+	// Block-level Text that only contains inline children reaches this leaf
+	// branch (HTMLNodeToText leaves SettingBox off because cur flips to
+	// ModeHorizontal after inline content), so it still has the private
+	// settings the box branch reads.
+	restorePrivate := capturePrivateSettings(te)
 	vl, _, err := cb.frontend.FormatParagraph(te, contentWidth)
+	// Restored, as the side paddings are, so a reflow rebuild or a
+	// FormatParagraphTail pass at another page width sees the same input.
+	restorePrivate()
+	restoreSidePadding()
 	if err != nil {
 		return nil, err
 	}
@@ -1134,21 +1100,11 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 	if cb.breakTrims[te] {
 		vl.SetAttribute(attrTrimAtBreak, true)
 	}
-	// Restore the settings stripped before FormatParagraph, so a reflow
-	// rebuild or a FormatParagraphTail pass at another page width sees the
-	// same input.
-	if hasPBI {
-		te.Settings[settingPageBreakInside] = pbi
-	}
-	if hasCSSHeight {
-		te.Settings[settingCSSHeight] = cssHeightRaw
-	}
-	restoreSidePadding()
-	// Attach the captured page-break-inside value onto the returned VList.
+	// Attach the page-break-inside value onto the returned VList.
 	// Done after FormatParagraph (and before HTMLBorder below) so the
 	// attribute sits on the outermost wrapper the paginator will see —
 	// matching the shape produced by the box branch.
-	if hasPBI {
+	if pbi, ok := te.Settings[settingPageBreakInside]; ok {
 		if vl.Attributes == nil {
 			vl.Attributes = node.H{}
 		}
@@ -1185,7 +1141,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 	// border wrap so padding/border stay outside the height (content box).
 	// Content taller than the declared height keeps its natural size
 	// (min-height semantics, no clipping).
-	if cssHeight > 0 {
+	if cssHeight, _ := te.Settings[settingCSSHeight].(bag.ScaledPoint); cssHeight > 0 {
 		applyCSSHeight(vl, cssHeight)
 	}
 
