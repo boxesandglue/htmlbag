@@ -191,9 +191,10 @@ func (cb *CSSBuilder) rebuildTable(vl *node.VList, delta bag.ScaledPoint) *node.
 	if te == nil || width+delta <= 0 {
 		return nil
 	}
+	saved := cb.reflowRebuild
 	cb.reflowRebuild = true
 	built, err := cb.buildTable(te, width+delta)
-	cb.reflowRebuild = false
+	cb.reflowRebuild = saved
 	if err != nil || built == nil {
 		bag.Logger.Debug("width reflow of a split table failed", "error", err)
 		return nil

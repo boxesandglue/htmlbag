@@ -191,6 +191,56 @@ func newSE(canonical string, format document.Format) *document.StructureElement 
 	return &document.StructureElement{Role: role, NS: ns}
 }
 
+// structKey names what a structure element was made for: a Text or an image
+// node, and which of its elements when it has several.
+type structKey struct {
+	source    any
+	part      string
+	row, cell int
+}
+
+// structElem returns the structure element for key, a new one with the role
+// canonical. Content that is built again for a page of another width
+// (reflowRebuild) gets the element of its first build, which is in the tree
+// already: a second one would leave the first behind without content but with
+// its ActualText, so a screen reader would read the text twice.
+func (cb *CSSBuilder) structElem(key structKey, canonical string) *document.StructureElement {
+	if te, ok := key.source.(*frontend.Text); ok {
+		if source, ok := cb.structSources[te]; ok {
+			key.source = source
+		}
+	}
+	if se := cb.structElems[key]; se != nil && cb.reflowRebuild {
+		return se
+	}
+	se := newSE(canonical, cb.frontend.Doc.Format)
+	if cb.structElems == nil {
+		cb.structElems = map[structKey]*document.StructureElement{}
+	}
+	cb.structElems[key] = se
+	return se
+}
+
+// sameStructure gives te, a copy made of source for a rebuild, the structure
+// elements of source.
+func (cb *CSSBuilder) sameStructure(te, source *frontend.Text) {
+	if first, ok := cb.structSources[source]; ok {
+		source = first
+	}
+	if cb.structSources == nil {
+		cb.structSources = map[*frontend.Text]*frontend.Text{}
+	}
+	cb.structSources[te] = source
+}
+
+// addChild puts child below parent unless it is in the tree already, as the
+// element of rebuilt content is (structElem).
+func addChild(parent, child *document.StructureElement) {
+	if child.Parent == nil {
+		parent.AddChild(child)
+	}
+}
+
 // canonicalRoleForTag returns the canonical PDF SSN role name for an HTML
 // tag, or "" if the tag has no structural mapping. Use this for internal
 // logic that needs stable identifiers ("P", "LI", "Figure") regardless of
@@ -288,6 +338,14 @@ func splitTextRuns(te *frontend.Text, format document.Format) []*document.Struct
 				wrapped.Items = append(wrapped.Items, t)
 				te.Items[i] = wrapped
 			case *frontend.Text:
+				// A run from an earlier build keeps its Span.
+				if se, ok := t.Settings[frontend.SettingStructure].(*document.StructureElement); ok {
+					if se != run {
+						run = se
+						order = append(order, run)
+					}
+					continue
+				}
 				walk(t)
 			case *node.HList:
 				if se, ok := t.Attributes["_formula_se"].(*document.StructureElement); ok {
@@ -386,9 +444,12 @@ func countImageAlts(te *frontend.Text) int {
 func (cb *CSSBuilder) tagInlineFigures(te *frontend.Text) []*document.StructureElement {
 	var figures []*document.StructureElement
 	eachImageAlt(te, func(attrs node.H, alt string) {
-		se := newSE("Figure", cb.frontend.Doc.Format)
-		se.Alt = alt
-		attrs["tag"] = se
+		se, ok := attrs["tag"].(*document.StructureElement)
+		if !ok || !cb.reflowRebuild {
+			se = newSE("Figure", cb.frontend.Doc.Format)
+			se.Alt = alt
+			attrs["tag"] = se
+		}
 		figures = append(figures, se)
 	})
 	return figures
@@ -416,9 +477,9 @@ func (cb *CSSBuilder) tagFloatFigure(n node.Node, box *node.VList) {
 	if alt == "" {
 		return
 	}
-	se := newSE("Figure", cb.frontend.Doc.Format)
+	se := cb.structElem(structKey{source: n}, "Figure")
 	se.Alt = alt
-	cb.structureCurrent.AddChild(se)
+	addChild(cb.structureCurrent, se)
 	if img, ok := n.(*node.Image); ok && img.ImageFile != nil && img.ImageFile.Format == "pdf" {
 		tagVListAsXObjectFigure(box, se)
 		return

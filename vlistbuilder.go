@@ -140,20 +140,20 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					if tag == "figure" {
 						canonical = "Sect"
 					}
-					containerSE = newSE(canonical, cb.frontend.Doc.Format)
+					containerSE = cb.structElem(structKey{source: te}, canonical)
 					// lang= switch on the container (e.g. a fenced div
 					// with lang=en in a German document) → /Lang; the
 					// structure tree inherits it to all children.
 					containerSE.Lang = langTag
 					id, _ := settings[frontend.SettingElementID].(string)
 					cb.registerDestination(id, containerSE)
-					cb.structureCurrent.AddChild(containerSE)
+					addChild(cb.structureCurrent, containerSE)
 					savedStructureCurrent = cb.structureCurrent
 					cb.structureCurrent = containerSE
 					// LI must contain LBody (PDF/UA 7.2)
 					if canonical == "LI" {
-						lbody := newSE("LBody", cb.frontend.Doc.Format)
-						containerSE.AddChild(lbody)
+						lbody := cb.structElem(structKey{source: te, part: "LBody"}, "LBody")
+						addChild(containerSE, lbody)
 						cb.structureCurrent = lbody
 					}
 					// PDF 1.7 §14.8.5.4: L elements should declare
@@ -1243,14 +1243,13 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					linkFormulaSEs(te, parent)
 				}
 				for _, fig := range inlineFigures {
-					parent.AddChild(fig)
+					addChild(parent, fig)
 				}
 				canonical = ""
 			}
 
 			if canonical != "" {
-				format := cb.frontend.Doc.Format
-				se := newSE(canonical, format)
+				se := cb.structElem(structKey{source: te}, canonical)
 				// lang= switch declared on this block element → /Lang.
 				se.Lang = langTag
 				// A block that contains an inline <math> gets a Formula child
@@ -1303,11 +1302,11 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					cb.pendingCaptions[table] = append(cb.pendingCaptions[table], se)
 					tagVList(vl, se)
 				case canonical == "LI":
-					cb.structureCurrent.AddChild(se)
-					lbody := newSE("LBody", format)
+					addChild(cb.structureCurrent, se)
+					lbody := cb.structElem(structKey{source: te, part: "LBody"}, "LBody")
 					lbody.ActualText = se.ActualText
 					se.ActualText = ""
-					se.AddChild(lbody)
+					addChild(se, lbody)
 					tagVList(vl, lbody)
 					contentSE = lbody
 				case tag == "pre":
@@ -1321,22 +1320,22 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					// layout unchanged), the StructElem hierarchy gains a
 					// Code child, and the glyph-level marked content
 					// attaches under Code via the inner tag.
-					cb.structureCurrent.AddChild(se)
-					code := newSE("Code", format)
+					addChild(cb.structureCurrent, se)
+					code := cb.structElem(structKey{source: te, part: "Code"}, "Code")
 					code.ActualText = se.ActualText
 					se.ActualText = ""
-					se.AddChild(code)
+					addChild(se, code)
 					tagVList(vl, code)
 					contentSE = code
 				case isGrouping(canonical):
 					// ISO 32005 sees through a Div and does not allow
 					// content in a Sect, Art or BlockQuote. Text in such an
 					// element is an anonymous paragraph.
-					cb.structureCurrent.AddChild(se)
-					para := newSE("P", format)
+					addChild(cb.structureCurrent, se)
+					para := cb.structElem(structKey{source: te, part: "P"}, "P")
 					para.ActualText = se.ActualText
 					se.ActualText = ""
-					se.AddChild(para)
+					addChild(se, para)
 					tagVList(vl, para)
 					contentSE = para
 				case canonical == "Figure" && hasFormXObjectImage(te):
@@ -1345,10 +1344,10 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					// on the XObject and an OBJR entry in se.K — no marked
 					// content sequence on the page. This stops Acrobat's
 					// tag inspector from expanding XObject path operators.
-					cb.structureCurrent.AddChild(se)
+					addChild(cb.structureCurrent, se)
 					tagVListAsXObjectFigure(vl, se)
 				default:
-					cb.structureCurrent.AddChild(se)
+					addChild(cb.structureCurrent, se)
 					tagVList(vl, se)
 				}
 				// Link any inline <math> Formula elements as children of the
@@ -1363,7 +1362,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					// stream is in visual order (splitTextRuns).
 					contentSE.KeepOrder = true
 					for _, child := range inlineOrder {
-						contentSE.AddChild(child)
+						addChild(contentSE, child)
 					}
 				default:
 					if hasFormula {
@@ -1372,7 +1371,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					// The Figures of images among the text, sorted into
 					// reading order in the same way.
 					for _, fig := range inlineFigures {
-						contentSE.AddChild(fig)
+						addChild(contentSE, fig)
 					}
 				}
 			}
@@ -1423,7 +1422,7 @@ func linkFormulaSEs(te *frontend.Text, parent *document.StructureElement) {
 		case *node.HList:
 			if t.Attributes != nil {
 				if se, ok := t.Attributes["_formula_se"].(*document.StructureElement); ok {
-					parent.AddChild(se)
+					addChild(parent, se)
 				}
 			}
 		case *frontend.Text:

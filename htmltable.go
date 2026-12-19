@@ -311,7 +311,7 @@ func (cb *CSSBuilder) buildTable(te *frontend.Text, wd bag.ScaledPoint) (*node.V
 	// Repeated headers on continuation pages are left untagged
 	// (the backend will wrap them as artifacts in PDF/UA mode).
 	if cb.enableTagging {
-		tableSE := cb.tagTable(vl, tbl, langTag, cb.pendingCaptions[te])
+		tableSE := cb.tagTable(te, vl, tbl, langTag, cb.pendingCaptions[te])
 		delete(cb.pendingCaptions, te)
 		id, _ := te.Settings[frontend.SettingElementID].(string)
 		cb.registerDestination(id, tableSE)
@@ -806,13 +806,15 @@ func hasBoxSetting(settings frontend.TypesettingSettings) bool {
 // on the Table element and is inherited by the whole subtree. captions are
 // the Caption elements of the table's <caption>, set above it as blocks of
 // their own; they become the Table's first children (ISO 32005).
-func (cb *CSSBuilder) tagTable(tableVL *node.VList, tbl *frontend.Table, langTag string, captions []*document.StructureElement) *document.StructureElement {
-	format := cb.frontend.Doc.Format
-	tableSE := newSE("Table", format)
+func (cb *CSSBuilder) tagTable(te *frontend.Text, tableVL *node.VList, tbl *frontend.Table, langTag string, captions []*document.StructureElement) *document.StructureElement {
+	elem := func(canonical, part string, row, cell int) *document.StructureElement {
+		return cb.structElem(structKey{source: te, part: part, row: row, cell: cell}, canonical)
+	}
+	tableSE := elem("Table", "", 0, 0)
 	tableSE.Lang = langTag
-	cb.structureCurrent.AddChild(tableSE)
+	addChild(cb.structureCurrent, tableSE)
 	for _, c := range captions {
-		tableSE.AddChild(c)
+		addChild(tableSE, c)
 	}
 
 	// Create THead/TBody/TFoot grouping SEs. PDF/UA-1 §7.5 maps these
@@ -821,14 +823,14 @@ func (cb *CSSBuilder) tagTable(tableVL *node.VList, tbl *frontend.Table, langTag
 	// and the reading order expected by AT.
 	var theadSE, tbodySE, tfootSE *document.StructureElement
 	if tbl.HeaderRows > 0 {
-		theadSE = newSE("THead", format)
-		tableSE.AddChild(theadSE)
+		theadSE = elem("THead", "THead", 0, 0)
+		addChild(tableSE, theadSE)
 	}
-	tbodySE = newSE("TBody", format)
-	tableSE.AddChild(tbodySE)
+	tbodySE = elem("TBody", "TBody", 0, 0)
+	addChild(tableSE, tbodySE)
 	if tbl.FooterRows > 0 {
-		tfootSE = newSE("TFoot", format)
-		tableSE.AddChild(tfootSE)
+		tfootSE = elem("TFoot", "TFoot", 0, 0)
+		addChild(tableSE, tfootSE)
 	}
 	footerStart := len(tbl.Rows) - tbl.FooterRows
 
@@ -852,8 +854,8 @@ func (cb *CSSBuilder) tagTable(tableVL *node.VList, tbl *frontend.Table, langTag
 			rowParent = tfootSE
 		}
 
-		trSE := newSE("TR", format)
-		rowParent.AddChild(trSE)
+		trSE := elem("TR", "TR", rowIdx, 0)
+		addChild(rowParent, trSE)
 
 		// Walk cells in this row
 		row := tbl.Rows[rowIdx]
@@ -872,7 +874,7 @@ func (cb *CSSBuilder) tagTable(tableVL *node.VList, tbl *frontend.Table, langTag
 			if cell.IsHeader {
 				canonical = "TH"
 			}
-			cellSE := newSE(canonical, format)
+			cellSE := elem(canonical, "cell", rowIdx, cellIdx)
 			// Set Scope for TH cells
 			if cell.IsHeader {
 				if rowIdx < tbl.HeaderRows {
@@ -885,13 +887,13 @@ func (cb *CSSBuilder) tagTable(tableVL *node.VList, tbl *frontend.Table, langTag
 			// images.
 			if figs := cb.cellFigures[cell]; len(figs) > 0 {
 				for _, fig := range figs {
-					cellSE.AddChild(fig)
+					addChild(cellSE, fig)
 				}
 				delete(cb.cellFigures, cell)
 			} else {
 				cellSE.ActualText = extractCellText(cell)
 			}
-			trSE.AddChild(cellSE)
+			addChild(trSE, cellSE)
 			tagVList(cellVL, cellSE)
 			cellIdx++
 		}

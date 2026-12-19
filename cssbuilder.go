@@ -205,6 +205,12 @@ type CSSBuilder struct {
 	// cellFigures are the Figures of the images in a table cell, which
 	// tagTable links below the cell's element.
 	cellFigures map[*frontend.TableCell][]*document.StructureElement
+	// structElems holds the structure elements by what they were made for, so
+	// that content built again at another width keeps its element (structElem).
+	structElems map[structKey]*document.StructureElement
+	// structSources maps the Text that stands for the rest of a container
+	// to the Text of the container.
+	structSources map[*frontend.Text]*frontend.Text
 	// inlineNodes are the nodes InlineNode stands in for, by element.
 	inlineNodes      map[*html.Node]node.Node
 	ElementCallback  ElementCallbackFunc
@@ -2315,6 +2321,7 @@ func (cb *CSSBuilder) outputBlockSplit(blockVL *node.VList, fc *flowCursor) erro
 		if cb.clones[containerTe] {
 			cb.clones[wrapper] = true
 		}
+		cb.sameStructure(wrapper, containerTe)
 		cb.reflowRebuild = true
 		vl, err := cb.CreateVlist(wrapper, containerWd)
 		cb.reflowRebuild = false
