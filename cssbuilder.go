@@ -230,6 +230,10 @@ type CSSBuilder struct {
 	// build their own outline (e.g. glu's Markdown pipeline) set it to
 	// false to opt out.
 	GenerateOutline bool
+	// ImageDir is the directory of the document: a relative path in the src
+	// of an <img> is looked up there and nowhere else. When it is empty, the
+	// path is relative to the working directory.
+	ImageDir string
 	// TraceBoxModel paints a translucent overlay visualizing the CSS box
 	// model of block-level elements (margin / border / padding / content,
 	// devtools color scheme). Overlapping margins of neighboring blocks
@@ -4025,6 +4029,15 @@ type pageMarginBox struct {
 	y           bag.ScaledPoint
 	wd          bag.ScaledPoint
 	ht          bag.ScaledPoint
+}
+
+// imagePath returns the path of the image file that the src of an <img> names.
+// URLs and absolute paths stay as they are.
+func (cb *CSSBuilder) imagePath(src string) string {
+	if src == "" || cb.ImageDir == "" || filepath.IsAbs(src) || strings.HasPrefix(src, "data:") || strings.Contains(src, "://") {
+		return src
+	}
+	return filepath.Join(cb.ImageDir, src)
 }
 
 // ReadCSSFile reads the given file name and tries to parse the CSS contents

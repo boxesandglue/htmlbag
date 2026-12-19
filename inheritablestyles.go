@@ -3290,7 +3290,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 			}
 			cs := ss.CurrentStyle()
 			align := cb.newReplacedAlign(item, cs, parentStyle)
-			filename := item.Attributes["src"]
+			filename := cb.imagePath(item.Attributes["src"])
 			imgDims := replacedElementDims(item, cs.Fontsize, defaultFontsize)
 			wd, ht, maxWd := imgDims.wd, imgDims.ht, imgDims.maxWd
 
