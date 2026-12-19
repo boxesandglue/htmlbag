@@ -1600,6 +1600,18 @@ func hasTableChild(nl node.Node) bool {
 	return false
 }
 
+// unwrapsForTable reports whether outputGroupNodes takes the box vl apart when
+// it does not fit, so that the table in it breaks across pages: a box without
+// border and background that holds a table.
+func unwrapsForTable(vl *node.VList) bool {
+	if vl.Attributes == nil || vl.List == nil || isPlaceholderBox(vl) {
+		return false
+	}
+	o, _ := vl.Attributes["origin"].(string)
+	spl, _ := vl.Attributes["_splittable"].(bool)
+	return o != "table" && !spl && hasTableChild(vl.List)
+}
+
 // outputGroupNodes places the nodes from a single vlist onto the current page,
 // breaking to new pages if the content overflows (no forced breaks expected).
 //
@@ -1829,9 +1841,7 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 		// outputBlockSplit instead, so it is left intact. Nested wrappers are
 		// unwrapped progressively: each spliced child is re-examined here.
 		if wrap, ok := cur.(*node.VList); ok && wrap.Attributes != nil && cb.pageBufHeight+h > contentArea {
-			o, _ := wrap.Attributes["origin"].(string)
-			spl, _ := wrap.Attributes["_splittable"].(bool)
-			if o != "table" && !spl && !isPlaceholderBox(wrap) && wrap.List != nil && hasTableChild(wrap.List) {
+			if unwrapsForTable(wrap) {
 				cur = spliceChildren(wrap, next)
 				continue
 			}
@@ -1991,12 +2001,13 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 		if chained[cur] {
 			delete(chained, cur)
 		} else if avoidBreakAfter(cur) && next != nil {
-			need, rest := avoidChainHeight(cur)
+			// The block after the chain may have to move down to the grid.
+			slack := fc.snapSlack(cb)
+			need, rest := avoidChainHeight(cur, contentArea-trialPageHeight(incoming, slack))
 			for _, n := range rest {
 				chained[n] = true
 			}
-			// The block after the chain may have to move down to the grid.
-			need += fc.snapSlack(cb)
+			need += slack
 			if trialPageHeight(incoming, need) > contentArea && fc.holdsContent(cb) {
 				if err := fc.moveOn(cb, cur); err != nil {
 					return -1, nil, err
@@ -3515,9 +3526,9 @@ func avoidBreakAfter(n node.Node) bool {
 // avoidChainHeight returns the height that has to fit for the run of
 // break-after: avoid blocks starting at head to stay where it is, and the
 // run's blocks after head. The height is the run with the margins inside it,
-// and the foothold of the block after it: its first lines when it can split,
-// all of it otherwise.
-func avoidChainHeight(head node.Node) (bag.ScaledPoint, []node.Node) {
+// and the foothold of the block after it: its first lines or rows when it can
+// split, all of it otherwise. room is the height that is free for the run.
+func avoidChainHeight(head node.Node, room bag.ScaledPoint) (bag.ScaledPoint, []node.Node) {
 	need := vlistNodeHeight(head)
 	var rest []node.Node
 	for n := head.Next(); n != nil; n = n.Next() {
@@ -3529,15 +3540,81 @@ func avoidChainHeight(head node.Node) (bag.ScaledPoint, []node.Node) {
 			continue
 		}
 		if !avoidBreakAfter(n) {
-			if reduced, ok := splittablePeekHeight(n); ok {
-				return need + reduced, rest
-			}
-			return need + vlistNodeHeight(n), rest
+			return need + footholdHeight(n, room-need), rest
 		}
 		need += vlistNodeHeight(n)
 		rest = append(rest, n)
 	}
 	return need, rest
+}
+
+// footholdHeight returns the height of n, a block outputGroupNodes places,
+// that has to fit for n to start in room: the part it can be split after, or
+// all of it.
+func footholdHeight(n node.Node, room bag.ScaledPoint) bag.ScaledPoint {
+	if h, ok := splittablePeekHeight(n); ok {
+		return h
+	}
+	vl, ok := n.(*node.VList)
+	if !ok || avoidBreakInside(vl) {
+		return vlistNodeHeight(n)
+	}
+	if h, ok := tableFoothold(vl, room); ok {
+		return h
+	}
+	if !unwrapsForTable(vl) {
+		return vlistNodeHeight(n)
+	}
+	// The blocks of the box are placed one by one, so its foothold is that
+	// of its first block.
+	var h bag.ScaledPoint
+	for c := vl.List; c != nil; c = c.Next() {
+		switch {
+		case !isContentNode(c):
+			if _, isFloat := floatBoxHeight(c); isFloat {
+				return vlistNodeHeight(n)
+			}
+			h += vlistNodeHeight(c)
+		case avoidBreakAfter(c):
+			chain, _ := avoidChainHeight(c, room-h)
+			return h + chain
+		default:
+			return h + footholdHeight(c, room-h)
+		}
+	}
+	return vlistNodeHeight(n)
+}
+
+// tableFoothold returns the height outputTableRows needs to start the table in
+// room: the header rows, the first body row with the rows a rowspan joins to
+// it, and the footer rows, which every page repeats. Of a body row that breaks
+// inside, the part that fits is enough. ok is false for a node that is no
+// table and for a table without body rows.
+func tableFoothold(vl *node.VList, room bag.ScaledPoint) (h bag.ScaledPoint, ok bool) {
+	if o, _ := vl.Attributes["origin"].(string); o != "table" {
+		return 0, false
+	}
+	var rows []node.Node
+	for n := vl.List; n != nil; n = n.Next() {
+		rows = append(rows, n)
+	}
+	// Without header rows, the footer rows are placed once at the end.
+	headerCount, _ := vl.Attributes["_headerCount"].(int)
+	if headerCount > 0 {
+		footerCount, _ := vl.Attributes["_footerCount"].(int)
+		rows = rows[:len(rows)-footerCount]
+		h, _ = vl.Attributes["_footerHeight"].(bag.ScaledPoint)
+	}
+	if len(rows) <= headerCount {
+		return 0, false
+	}
+	h += childrenHeight(rows[:headerCount])
+	if split := rowSplitterOf(rows[headerCount]); split != nil && room > h {
+		if first, _, ok := split(room - h); ok {
+			return h + vlistNodeHeight(first), true
+		}
+	}
+	return h + keepGroupHeight(rows, headerCount), true
 }
 
 // lastContentChild returns the last VList child of vl, skipping trailing
