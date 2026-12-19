@@ -2790,8 +2790,9 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 			if err != nil {
 				return nil, err
 			}
-			// Always include td/th/col elements even if empty (for table
-			// structure), empty blocks that carry an explicit CSS
+			// Always include tr/td/th/col elements even if empty (for table
+			// structure; the cells of a tr can all come from rowspans
+			// above it), empty blocks that carry an explicit CSS
 			// height (visible swatches / spacers, settingCSSHeight),
 			// and empty blocks that still paint something through a
 			// border or background (<hr> is a zero-content element
@@ -2805,7 +2806,7 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 				}
 				newte.Items = append(newte.Items, captions...)
 			}
-			if len(te.Items) > 0 || itm.Data == "td" || itm.Data == "th" || itm.Data == "col" || te.Settings[settingCSSHeight] != nil || hasVisibleDecoration(te.Settings) || isPlaceholder {
+			if len(te.Items) > 0 || itm.Data == "tr" || itm.Data == "td" || itm.Data == "th" || itm.Data == "col" || te.Settings[settingCSSHeight] != nil || hasVisibleDecoration(te.Settings) || isPlaceholder {
 				newte.Items = append(newte.Items, te)
 			}
 		}
