@@ -102,7 +102,8 @@ func newInsertMarker(ins *Insert) *node.HList {
 }
 
 // markedInserts appends the inserts whose markers are in the list n, at any
-// depth, to out. Those of a table are passed over.
+// depth, to out. Those of a table are passed over, as the table carries its
+// inserts itself.
 func markedInserts(n node.Node, out []*Insert) []*Insert {
 	for ; n != nil; n = n.Next() {
 		switch t := n.(type) {
@@ -112,6 +113,9 @@ func markedInserts(n node.Node, out []*Insert) []*Insert {
 			}
 			out = markedInserts(t.List, out)
 		case *node.VList:
+			if isTable(t) {
+				out = append(out, ownInserts(t)...)
+			}
 			out = markedInserts(t.List, out)
 		}
 	}
