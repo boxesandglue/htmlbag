@@ -2360,6 +2360,19 @@ func (cb *CSSBuilder) outputBlockSplit(blockVL *node.VList, fc *flowCursor) erro
 	// when the rest has to be rebuilt: the page has another content width,
 	// or the rest was set beside a float that stayed on the previous page.
 	rebuildRemainder := func(i int) []node.Node {
+		if box, _ := blockVL.Attributes[attrTableBox].(bool); box {
+			delta := fc.cur.width - curContentWidth
+			if delta == 0 {
+				return nil
+			}
+			t := cb.rebuildTable(children[i].(*node.VList), delta)
+			if t == nil {
+				return nil
+			}
+			curContentWidth = fc.cur.width
+			innerWidth = t.Width
+			return []node.Node{t}
+		}
 		if containerTe != nil {
 			for _, c := range children[i:] {
 				if !isContentNode(c) {

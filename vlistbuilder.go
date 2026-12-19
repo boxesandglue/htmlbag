@@ -490,10 +490,6 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					// (which only paints cell borders). Wrap the resulting
 					// VList with HTMLBorder so they render around the whole
 					// table (CSS 2.1 §17.6, separated borders model).
-					//
-					// The wrap is skipped for a table with <thead> or
-					// <tfoot>, which outputTableRows breaks with its
-					// header and footer rows repeated.
 					tableHv := settingsToHTMLValues(t.Settings)
 					if !tableBorderInWrapper(t.Settings) {
 						// Collapsing model: the edge cells draw the
@@ -501,21 +497,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 						tableHv.BorderTopWidth, tableHv.BorderRightWidth = 0, 0
 						tableHv.BorderBottomWidth, tableHv.BorderLeftWidth = 0, 0
 					}
-					hasTableBorderOrBg := tableHv.boxed()
-					hasTheadOrTfoot := false
-					if hasTableBorderOrBg {
-						for _, itm := range t.Items {
-							tt, ok := itm.(*frontend.Text)
-							if !ok {
-								continue
-							}
-							if elt, _ := tt.Settings[frontend.SettingDebug].(string); elt == "thead" || elt == "tfoot" {
-								hasTheadOrTfoot = true
-								break
-							}
-						}
-					}
-					wrapTable := hasTableBorderOrBg && !hasTheadOrTfoot
+					wrapTable := tableHv.boxed()
 					// The table sits in the container's content box, as
 					// every other child does (padding without a border or
 					// background is a shift, as in the branch below).
@@ -553,6 +535,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 						vl.SetAttribute("_splittableInner", []node.Node{inner})
 						vl.SetAttribute("_splittableHv", tableHv)
 						vl.SetAttribute("_splittableInnerWidth", inner.Width)
+						vl.SetAttribute(attrTableBox, true)
 					}
 					// margin-left moves the table as it moves any block, and
 					// auto side margins share the room it leaves; a table
