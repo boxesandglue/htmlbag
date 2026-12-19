@@ -374,10 +374,11 @@ func spliceChildren(wrap *node.VList, next node.Node) node.Node {
 	return first
 }
 
-// takeApartForSnap is spliceChildren for a container the line snapping takes
-// apart, whose own shift, marks and break-after are its children's from then
+// takeApart is spliceChildren for a container without a border or background
+// whose children are placed one by one, for the line snapping or for a table
+// in it. Its own shift, marks and break-after are its children's from then
 // on.
-func takeApartForSnap(wrap *node.VList, next node.Node) node.Node {
+func takeApart(wrap *node.VList, next node.Node) node.Node {
 	shiftChildren(wrap)
 	carryBoxMarks(wrap, wrap.List)
 	propagateAnchorIndices(wrap, wrap.List)

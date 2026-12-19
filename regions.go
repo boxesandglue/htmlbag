@@ -884,6 +884,10 @@ type flowCursor struct {
 	// region that held nothing else: the current region is then empty to
 	// it, whether occupied or not.
 	movedOn bool
+	// mustCut is set while a block is split on an empty page that does not
+	// hold a part of it otherwise: break-inside: avoid and rowspans then
+	// give way.
+	mustCut bool
 	// lineGrid is what the line grid trace draws in a caller's regions, nil
 	// without one.
 	lineGrid *lineGrid

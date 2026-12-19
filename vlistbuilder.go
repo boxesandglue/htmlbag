@@ -491,12 +491,9 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					// VList with HTMLBorder so they render around the whole
 					// table (CSS 2.1 §17.6, separated borders model).
 					//
-					// Skip the wrap when the table uses <thead>/<tfoot>:
-					// those tables go through the splittable multi-page row
-					// path in the backend (driven by _headerCount), and
-					// wrapping would convert the table into an opaque VList
-					// that the page builder cannot split — causing tail
-					// rows to be silently dropped.
+					// The wrap is skipped for a table with <thead> or
+					// <tfoot>, which outputTableRows breaks with its
+					// header and footer rows repeated.
 					tableHv := settingsToHTMLValues(t.Settings)
 					if !tableBorderInWrapper(t.Settings) {
 						// Collapsing model: the edge cells draw the
@@ -546,15 +543,16 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 						return nil, err
 					}
 					if wrapTable {
+						// The box splits as a block container with the
+						// table as its only child (see planTableCut). The
+						// table gets a list of its own, as HTMLBorder puts
+						// the background into the one it is given.
 						inner := vl
-						vl = cb.HTMLBorder(vl, tableHv)
-						// The page builder reads anchors off the box it places.
-						if idx, ok := inner.Attributes["_anchor_indices"]; ok {
-							if vl.Attributes == nil {
-								vl.Attributes = node.H{}
-							}
-							vl.Attributes["_anchor_indices"] = idx
-						}
+						vl = cb.HTMLBorder(node.Vpack(inner), tableHv)
+						vl.SetAttribute("_splittable", true)
+						vl.SetAttribute("_splittableInner", []node.Node{inner})
+						vl.SetAttribute("_splittableHv", tableHv)
+						vl.SetAttribute("_splittableInnerWidth", inner.Width)
 					}
 					// margin-left moves the table as it moves any block, and
 					// auto side margins share the room it leaves; a table

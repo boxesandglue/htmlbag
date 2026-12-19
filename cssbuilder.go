@@ -1575,26 +1575,25 @@ func applyReflowCarry(vl *node.VList, carry map[int]node.H) {
 	}
 }
 
-// hasTableChild reports whether the node list nl contains a table VList
-// (origin "table"), descending through transparent single-child wrapper VLists
-// (a plain <div> around the table). It gates the wrapper flatten in
-// outputGroupNodes: a transparent wrapper taller than the page is only
-// unwrapped when it holds a table (the breakable part), so other tall
-// transparent blocks keep their current handling.
+// hasTableChild reports whether there is a table among the nodes from nl on or
+// in a box among them that has no border or background, at any depth. Such a
+// box is taken apart when it does not fit, so that the table breaks in
+// outputTableRows (see unwrapsForTable). A box that splits on its own keeps
+// the table, and planSplit cuts through it there.
 func hasTableChild(nl node.Node) bool {
 	for n := nl; n != nil; n = n.Next() {
 		vl, ok := n.(*node.VList)
 		if !ok || vl.Attributes == nil {
 			continue
 		}
-		if o, _ := vl.Attributes["origin"].(string); o == "table" {
+		if isTable(vl) {
 			return true
 		}
-		// Descend a transparent single-child wrapper (e.g. <div><table>).
-		if spl, _ := vl.Attributes["_splittable"].(bool); !spl && vl.List != nil && vl.List.Next() == nil {
-			if hasTableChild(vl.List) {
-				return true
-			}
+		if _, isFloat := floatBoxHeight(vl); isFloat || isPlaceholderBox(vl) {
+			continue
+		}
+		if spl, _ := vl.Attributes["_splittable"].(bool); !spl && hasTableChild(vl.List) {
+			return true
 		}
 	}
 	return false
@@ -1604,12 +1603,14 @@ func hasTableChild(nl node.Node) bool {
 // it does not fit, so that the table in it breaks across pages: a box without
 // border and background that holds a table.
 func unwrapsForTable(vl *node.VList) bool {
-	if vl.Attributes == nil || vl.List == nil || isPlaceholderBox(vl) {
+	if vl.Attributes == nil || vl.List == nil || isTable(vl) || isPlaceholderBox(vl) {
 		return false
 	}
-	o, _ := vl.Attributes["origin"].(string)
+	if _, isFloat := floatBoxHeight(vl); isFloat {
+		return false
+	}
 	spl, _ := vl.Attributes["_splittable"].(bool)
-	return o != "table" && !spl && hasTableChild(vl.List)
+	return !spl && hasTableChild(vl.List)
 }
 
 // outputGroupNodes places the nodes from a single vlist onto the current page,
@@ -1815,7 +1816,7 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 
 		if vl, ok := cur.(*node.VList); ok {
 			if fc.transparentForSnap(cb, vl, fc.cur.height) {
-				cur = takeApartForSnap(vl, vl.Next())
+				cur = takeApart(vl, vl.Next())
 				continue
 			}
 			if fc.snapped(vl) {
@@ -1840,11 +1841,12 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 		// below. A styled wrapper (bg/border) is _splittable and handled by
 		// outputBlockSplit instead, so it is left intact. Nested wrappers are
 		// unwrapped progressively: each spliced child is re-examined here.
-		if wrap, ok := cur.(*node.VList); ok && wrap.Attributes != nil && cb.pageBufHeight+h > contentArea {
-			if unwrapsForTable(wrap) {
-				cur = spliceChildren(wrap, next)
-				continue
-			}
+		// A wrapper or a table with break-inside: avoid that fits on an
+		// empty page moves on whole, as a splittable block does below.
+		keepWhole := avoidBreakInside(cur) && h <= contentArea
+		if wrap, ok := cur.(*node.VList); ok && !keepWhole && cb.pageBufHeight+h > contentArea && unwrapsForTable(wrap) {
+			cur = takeApart(wrap, next)
+			continue
 		}
 
 		// Special path: tables with repeating headers. outputTableRows
@@ -1862,7 +1864,7 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 		// outputTableRows splits rows, keeps the rows a rowspan joins
 		// together and sets the rest of the table again at the width of a
 		// wider or narrower page.
-		if tableVL, ok := cur.(*node.VList); ok && tableVL.Attributes != nil {
+		if tableVL, ok := cur.(*node.VList); ok && tableVL.Attributes != nil && !keepWhole {
 			buildHeadersFn, tok := tableVL.Attributes["_buildHeaders"]
 			if !tok {
 				o, _ := tableVL.Attributes["origin"].(string)
@@ -1952,7 +1954,6 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 		// all the same.
 		if vlS, ok := cur.(*node.VList); ok && vlS.Attributes != nil {
 			if isSplittable, _ := vlS.Attributes["_splittable"].(bool); isSplittable {
-				keepWhole := avoidBreakInside(vlS) && h <= contentArea
 				if (trialPageHeight(incoming, fit) > contentArea && !keepWhole) || forcedInside(splitChildren(vlS), fc.forcedKeyword) {
 					// Commit the block's own inserts (its floats) so
 					// outputBlockSplit's availOnPage sees the correct
@@ -2003,7 +2004,7 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 		} else if avoidBreakAfter(cur) && next != nil {
 			// The block after the chain may have to move down to the grid.
 			slack := fc.snapSlack(cb)
-			need, rest := avoidChainHeight(cur, contentArea-trialPageHeight(incoming, slack))
+			need, rest := avoidChainHeight(cur, contentArea-trialPageHeight(incoming, slack), contentArea)
 			for _, n := range rest {
 				chained[n] = true
 			}
@@ -2457,6 +2458,13 @@ func (cb *CSSBuilder) outputBlockSplit(blockVL *node.VList, fc *flowCursor) erro
 		var inner *splitPlan
 		var brk string
 		batch, i, overflow, inner, brk = cb.fitChildren(fc, children, i, avail-topOverhead-cutOverhead, nil, trim)
+		// An empty page does not hold more: what keeps together is cut
+		// rather than set past the end of the page.
+		if overflow && !fc.holdsContent(cb) {
+			fc.mustCut = true
+			batch, i, overflow, inner, brk = cb.fitChildren(fc, children, batchStart, avail-topOverhead-cutOverhead, nil, trim)
+			fc.mustCut = false
+		}
 		// A paragraph keeps orphans and widows lines (CSS Fragmentation 3
 		// §4.4); a container cuts between its blocks, or through one, as
 		// long as something goes before the cut and the cut does not fall
@@ -2850,6 +2858,8 @@ type splitPlan struct {
 	// height is set when the cut falls in the space a CSS height adds
 	// below a block's content (cssHeight), which is cut at room.
 	height *node.Kern
+	// table is set when vl is a table, which is cut between its rows.
+	table *tableCut
 }
 
 // heightCut reports whether p cuts the space a CSS height adds below the
@@ -2879,17 +2889,25 @@ func (cb *CSSBuilder) planSplit(fc *flowCursor, n node.Node, room bag.ScaledPoin
 	if !ok || vl.Attributes == nil {
 		return nil
 	}
-	if spl, _ := vl.Attributes["_splittable"].(bool); !spl {
+	if avoidBreakInside(vl) && !fc.mustCut {
 		return nil
+	}
+	if isTable(vl) {
+		if c := planTableCut(vl, room, fc.mustCut); c != nil {
+			return &splitPlan{vl: vl, table: c, room: room}
+		}
+		return nil
+	}
+	children := splitChildren(vl)
+	if children == nil && unwrapsForTable(vl) {
+		for c := vl.List; c != nil; c = c.Next() {
+			children = append(children, c)
+		}
 	}
 	// A float is placed whole; one taller than the page overflows it.
 	if _, isFloat := floatBoxHeight(vl); isFloat {
 		return nil
 	}
-	if pbi, _ := vl.Attributes["pageBreakInside"].(string); pbi == "avoid" {
-		return nil
-	}
-	children, _ := vl.Attributes["_splittableInner"].([]node.Node)
 	if len(children) == 0 {
 		return nil
 	}
@@ -2944,6 +2962,12 @@ func (cb *CSSBuilder) cutBlock(p *splitPlan) (node.Node, node.Node) {
 	if p.heightCut() {
 		return cssHeightKern(p.room), cssHeightKern(p.height.Kern - p.room)
 	}
+	if p.table != nil {
+		head, rest := cutTable(p.vl, p.table)
+		stampFragment(head, p.vl)
+		stampFragment(rest, p.vl)
+		return head, rest
+	}
 	vl := p.vl
 	headItems := append([]node.Node(nil), p.children[:p.n]...)
 	restItems := append([]node.Node(nil), p.children[p.n:]...)
@@ -2972,7 +2996,10 @@ func (cb *CSSBuilder) cutBlock(p *splitPlan) (node.Node, node.Node) {
 		c.SetPrev(nil)
 		c.SetNext(nil)
 	}
-	innerWidth, _ := vl.Attributes["_splittableInnerWidth"].(bag.ScaledPoint)
+	innerWidth, ok := vl.Attributes["_splittableInnerWidth"].(bag.ScaledPoint)
+	if !ok {
+		innerWidth = vl.Width
+	}
 	kind := fragTop
 	if r, _ := vl.Attributes[attrSplitRest].(bool); r {
 		kind = fragMiddle
@@ -2991,11 +3018,13 @@ func (cb *CSSBuilder) cutBlock(p *splitPlan) (node.Node, node.Node) {
 	head, _ := cb.buildFragment(vl, headItems, kind, innerWidth)
 	rest, _ := cb.buildFragment(vl, restItems, fragBottom, innerWidth)
 	carryMarks(vl, head)
-	for _, k := range []string{"_splittable", "_splittableHv", "_splittableInnerWidth", "_splittableTe", attrFragLines, "pageBreakAfter", attrDecorationClone} {
+	for _, k := range []string{"_splittableHv", "_splittableTe", attrFragLines, "pageBreakAfter", attrDecorationClone} {
 		if v, ok := vl.Attributes[k]; ok {
 			rest.SetAttribute(k, v)
 		}
 	}
+	rest.SetAttribute("_splittable", true)
+	rest.SetAttribute("_splittableInnerWidth", innerWidth)
 	rest.SetAttribute("_splittableInner", restItems)
 	rest.SetAttribute(attrSplitRest, true)
 	stampFragment(head, vl)
@@ -3527,8 +3556,9 @@ func avoidBreakAfter(n node.Node) bool {
 // break-after: avoid blocks starting at head to stay where it is, and the
 // run's blocks after head. The height is the run with the margins inside it,
 // and the foothold of the block after it: its first lines or rows when it can
-// split, all of it otherwise. room is the height that is free for the run.
-func avoidChainHeight(head node.Node, room bag.ScaledPoint) (bag.ScaledPoint, []node.Node) {
+// split, all of it otherwise. room is the height that is free for the run, page
+// that of an empty page.
+func avoidChainHeight(head node.Node, room, page bag.ScaledPoint) (bag.ScaledPoint, []node.Node) {
 	need := vlistNodeHeight(head)
 	var rest []node.Node
 	for n := head.Next(); n != nil; n = n.Next() {
@@ -3540,7 +3570,7 @@ func avoidChainHeight(head node.Node, room bag.ScaledPoint) (bag.ScaledPoint, []
 			continue
 		}
 		if !avoidBreakAfter(n) {
-			return need + footholdHeight(n, room-need), rest
+			return need + footholdHeight(n, room-need, page), rest
 		}
 		need += vlistNodeHeight(n)
 		rest = append(rest, n)
@@ -3550,14 +3580,15 @@ func avoidChainHeight(head node.Node, room bag.ScaledPoint) (bag.ScaledPoint, []
 
 // footholdHeight returns the height of n, a block outputGroupNodes places,
 // that has to fit for n to start in room: the part it can be split after, or
-// all of it.
-func footholdHeight(n node.Node, room bag.ScaledPoint) bag.ScaledPoint {
+// all of it. A block with break-inside: avoid splits only when it is higher
+// than page, the height of an empty page.
+func footholdHeight(n node.Node, room, page bag.ScaledPoint) bag.ScaledPoint {
+	vl, ok := n.(*node.VList)
+	if !ok || avoidBreakInside(vl) && vlistNodeHeight(vl) <= page {
+		return vlistNodeHeight(n)
+	}
 	if h, ok := splittablePeekHeight(n); ok {
 		return h
-	}
-	vl, ok := n.(*node.VList)
-	if !ok || avoidBreakInside(vl) {
-		return vlistNodeHeight(n)
 	}
 	if h, ok := tableFoothold(vl, room); ok {
 		return h
@@ -3576,13 +3607,20 @@ func footholdHeight(n node.Node, room bag.ScaledPoint) bag.ScaledPoint {
 			}
 			h += vlistNodeHeight(c)
 		case avoidBreakAfter(c):
-			chain, _ := avoidChainHeight(c, room-h)
+			chain, _ := avoidChainHeight(c, room-h, page)
 			return h + chain
 		default:
-			return h + footholdHeight(c, room-h)
+			return h + footholdHeight(c, room-h, page)
 		}
 	}
 	return vlistNodeHeight(n)
+}
+
+// childFoothold is footholdHeight for a child of a block that is split, which
+// keeps a child with break-inside: avoid whole whatever its height, and where
+// the room is not known.
+func childFoothold(n node.Node) bag.ScaledPoint {
+	return footholdHeight(n, 0, vlistNodeHeight(n))
 }
 
 // tableFoothold returns the height outputTableRows needs to start the table in
@@ -3591,30 +3629,21 @@ func footholdHeight(n node.Node, room bag.ScaledPoint) bag.ScaledPoint {
 // inside, the part that fits is enough. ok is false for a node that is no
 // table and for a table without body rows.
 func tableFoothold(vl *node.VList, room bag.ScaledPoint) (h bag.ScaledPoint, ok bool) {
-	if o, _ := vl.Attributes["origin"].(string); o != "table" {
+	if !isTable(vl) {
 		return 0, false
 	}
-	var rows []node.Node
-	for n := vl.List; n != nil; n = n.Next() {
-		rows = append(rows, n)
-	}
-	// Without header rows, the footer rows are placed once at the end.
-	headerCount, _ := vl.Attributes["_headerCount"].(int)
-	if headerCount > 0 {
-		footerCount, _ := vl.Attributes["_footerCount"].(int)
-		rows = rows[:len(rows)-footerCount]
-		h, _ = vl.Attributes["_footerHeight"].(bag.ScaledPoint)
-	}
-	if len(rows) <= headerCount {
+	rows, header, footer := rowsOfTable(vl)
+	last := len(rows) - footer
+	if last <= header {
 		return 0, false
 	}
-	h += childrenHeight(rows[:headerCount])
-	if split := rowSplitterOf(rows[headerCount]); split != nil && room > h {
+	h = childrenHeight(rows[:header]) + childrenHeight(rows[last:])
+	if split := rowSplitterOf(rows[header]); split != nil && room > h {
 		if first, _, ok := split(room - h); ok {
 			return h + vlistNodeHeight(first), true
 		}
 	}
-	return h + keepGroupHeight(rows, headerCount), true
+	return h + keepGroupHeight(rows[:last], header), true
 }
 
 // lastContentChild returns the last VList child of vl, skipping trailing
@@ -3737,10 +3766,7 @@ func splittablePeekHeight(n node.Node) (bag.ScaledPoint, bool) {
 			peek += vlistNodeHeight(c)
 			continue
 		}
-		if p, ok := splittablePeekHeight(c); ok {
-			return peek + p, true
-		}
-		return peek + vlistNodeHeight(c), true
+		return peek + childFoothold(c), true
 	}
 	return 0, false
 }
@@ -3765,11 +3791,7 @@ func floatKeepWithNext(fh bag.ScaledPoint, rest []node.Node) bag.ScaledPoint {
 			beside += vlistNodeHeight(n)
 			continue
 		}
-		if reduced, ok := splittablePeekHeight(n); ok {
-			beside += reduced
-		} else {
-			beside += vlistNodeHeight(n)
-		}
+		beside += childFoothold(n)
 		break
 	}
 	return max(need, beside)
