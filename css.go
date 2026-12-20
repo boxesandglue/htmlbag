@@ -629,6 +629,12 @@ kbd, samp       { font-family: monospace; -bag-font-expansion: 0%;}
 pre             { white-space: pre; margin: 1em 0px; }
 button, textarea,
 input, select   { display: inline-block }
+textarea,
+input, select   { border: .5pt solid; padding: 1pt 2pt; text-align: start; text-indent: 0;
+                  letter-spacing: normal; font-weight: normal; font-style: normal }
+input[type=checkbox i],
+input[type=radio i] { padding: 0; width: .8em; height: .8em; vertical-align: -.1em }
+datalist        { display: none }
 big             { font-size: 1.17em }
 small, sub, sup { font-size: .83em }
 sub             { vertical-align: sub }

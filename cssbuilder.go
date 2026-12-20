@@ -188,6 +188,10 @@ type CSSBuilder struct {
 	enableTagging         bool
 	lineModels            map[string]LineModelFunc
 	breakers              map[string]BreakerFunc
+	// formInfos and unnamedFields belong to the form controls, see formInfoFor
+	// and fieldName.
+	formInfos     map[*html.Node]*formInfo
+	unnamedFields map[*html.Node]string
 	// strutFonts caches LineModelStyles.Font.
 	strutFonts       map[strutKey]*font.Font
 	warnedLineModels map[string]bool

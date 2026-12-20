@@ -182,7 +182,7 @@ func isReplacedElement(tag string) bool {
 	case "img", "svg", "math", "barcode":
 		return true
 	}
-	return false
+	return isFormControl(tag)
 }
 
 func isCSSHeightExempt(tag string) bool {
@@ -2593,9 +2593,16 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 	// (50% * 50% * 50% = 12.5%).
 	if isReplacedElement(item.Data) {
 		delete(newte.Settings, frontend.SettingWidth)
+		if isFormControl(item.Data) {
+			// The control paints its border and background itself.
+			deleteBoxSettings(newte.Settings)
+		}
 		inner := frontend.NewText()
 		cb.applySettings(inner.Settings, styles)
 		delete(inner.Settings, frontend.SettingWidth)
+		if isFormControl(item.Data) {
+			deleteBoxSettings(inner.Settings)
+		}
 		// The box around the image takes its margins and padding; on the
 		// inner Text they would apply a second time.
 		for _, k := range []frontend.SettingType{
@@ -3484,6 +3491,23 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 				return err
 			}
 			te.Items = append(te.Items, bcNode)
+		case "input", "select", "textarea":
+			parentStyle := ss.CurrentStyle()
+			sty := ss.PushStyles()
+			defer ss.PopStyles()
+			if err := StylesToStyles(sty, item.Styles, df, currentFontsize); err != nil {
+				return err
+			}
+			applyLangAndHyphens(sty, item.Attributes, df)
+			vl, err := cb.formControlItem(item, sty, parentStyle, defaultFontsize)
+			if err != nil {
+				return err
+			}
+			if vl != nil {
+				te.Items = append(te.Items, vl)
+			}
+			// The children are the value of the control.
+			return nil
 		case "br":
 			te.Items = append(te.Items, node.NewHardBreak())
 			return nil
