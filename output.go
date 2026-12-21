@@ -337,6 +337,13 @@ func (cb *CSSBuilder) outputMarginBoxes(dimensions PageDimensions) error {
 				} else if strings.HasPrefix(areaName, "bottom") {
 					pmb.y -= styles.marginTop
 				}
+				// The area is the margin box's border box. Its content
+				// (text, image, running element) is laid out in the
+				// content box inside border and padding, as in CSS
+				// Paged Media 3 §5.3; HTMLBorder then adds padding and
+				// border around it.
+				contentWd := max(0, pmb.wd-styles.BorderLeftWidth-styles.BorderRightWidth-styles.PaddingLeft-styles.PaddingRight)
+				contentHt := max(0, pmb.ht-styles.BorderTopWidth-styles.BorderBottomWidth-styles.PaddingTop-styles.PaddingBottom)
 
 				vl := node.NewVList()
 				var err error
@@ -346,11 +353,11 @@ func (cb *CSSBuilder) outputMarginBoxes(dimensions PageDimensions) error {
 				// The url() token carries the path the CSS parser already
 				// resolved against the declaring stylesheet (issue #3).
 				if imgURL := firstContentURL(contentTokens); imgURL != "" {
-					boxHt := pmb.ht - styles.BorderTopWidth - styles.BorderBottomWidth
+					boxHt := contentHt
 					if pmb.areaHeight > 0 {
 						boxHt = pmb.areaHeight
 					}
-					boxWd := pmb.wd - styles.BorderLeftWidth - styles.BorderRightWidth
+					boxWd := contentWd
 
 					// SVG-aware branch. df.Doc.LoadImageFile delegates to
 					// baseline-pdf's image.DecodeConfig+tryParsePDFWithBox
@@ -402,7 +409,7 @@ func (cb *CSSBuilder) outputMarginBoxes(dimensions PageDimensions) error {
 							// PDF/UA does not allow.
 							tagging := cb.enableTagging
 							cb.enableTagging = false
-							vl, err = cb.CreateVlist(runTe, pmb.wd-styles.BorderLeftWidth-styles.BorderRightWidth)
+							vl, err = cb.CreateVlist(runTe, contentWd)
 							cb.enableTagging = tagging
 							if err != nil {
 								return err
@@ -430,7 +437,7 @@ func (cb *CSSBuilder) outputMarginBoxes(dimensions PageDimensions) error {
 					} else if styles.DefaultFontSize > 0 {
 						txt.Settings[frontend.SettingSize] = styles.DefaultFontSize
 					}
-					txt.Settings[frontend.SettingHeight] = pmb.ht - styles.BorderTopWidth - styles.BorderBottomWidth
+					txt.Settings[frontend.SettingHeight] = contentHt
 					txt.Settings[frontend.SettingVAlign] = styles.Valign
 
 					txt.Items = append(txt.Items, c)
@@ -444,15 +451,15 @@ func (cb *CSSBuilder) outputMarginBoxes(dimensions PageDimensions) error {
 					if defaultFontFamily == nil {
 						defaultFontFamily = df.FindFontFamily("serif")
 					}
-					vl, _, err = df.FormatParagraph(txt, pmb.wd-styles.BorderLeftWidth-styles.BorderRightWidth, frontend.Family(defaultFontFamily), frontend.HorizontalAlign(pmb.halign))
+					vl, _, err = df.FormatParagraph(txt, contentWd, frontend.Family(defaultFontFamily), frontend.HorizontalAlign(pmb.halign))
 					if err != nil {
 						return err
 					}
 
 				} else {
 					vl = node.NewVList()
-					vl.Width = pmb.wd - styles.BorderLeftWidth - styles.BorderRightWidth
-					vl.Height = pmb.ht - styles.BorderTopWidth - styles.BorderBottomWidth
+					vl.Width = contentWd
+					vl.Height = contentHt
 				}
 				hv := HTMLValues{
 					BorderLeftWidth:         styles.BorderLeftWidth,
