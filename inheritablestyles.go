@@ -436,10 +436,14 @@ func resolveCSSFontFamily(v string, df *frontend.Document) *frontend.FontFamily 
 // (of the current HTML element).
 func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Document, curFontSize bag.ScaledPoint) error {
 	// Resolve font size first, since some of the attributes depend on the
-	// current font size.
+	// current font size. An em in font-size refers to the parent's size
+	// (curFontSize), an em in every other property to the element's own
+	// (CSS Values 4 §6.1.1): h1 { font-size: 2em; margin: .5em } has a
+	// margin of one parent em.
 	if v, ok := attributes["font-size"]; ok {
 		ih.Fontsize = ParseRelativeSize(v.String(), curFontSize, ih.DefaultFontSize)
 	}
+	fontSize := ih.Fontsize
 	// The text decoration this element declares itself, added to the
 	// propagated ones after the loop.
 	decorationLine := frontend.TextDecorationLineNone
@@ -547,7 +551,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				ih.transparency = 1 - opacity
 			}
 		case "border-right-width", "border-left-width", "border-top-width", "border-bottom-width":
-			size := ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			size := ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			switch k {
 			case "border-right-width":
 				ih.BorderRightWidth = size
@@ -559,7 +563,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				ih.BorderBottomWidth = size
 			}
 		case "border-top-right-radius", "border-top-left-radius", "border-bottom-right-radius", "border-bottom-left-radius":
-			size := ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			size := ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			switch k {
 			case "border-top-right-radius":
 				ih.BorderTopRightRadius = size
@@ -603,11 +607,11 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			// One length for both directions, or horizontal then vertical.
 			parts := strings.Fields(v)
 			if len(parts) >= 1 {
-				ih.borderSpacingH = ParseRelativeSize(parts[0], curFontSize, ih.DefaultFontSize)
+				ih.borderSpacingH = ParseRelativeSize(parts[0], fontSize, ih.DefaultFontSize)
 				ih.borderSpacingV = ih.borderSpacingH
 			}
 			if len(parts) >= 2 {
-				ih.borderSpacingV = ParseRelativeSize(parts[1], curFontSize, ih.DefaultFontSize)
+				ih.borderSpacingV = ParseRelativeSize(parts[1], fontSize, ih.DefaultFontSize)
 			}
 		case "color":
 			if v == "transparent" {
@@ -668,7 +672,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			}
 		case "letter-spacing":
 			if v != "normal" {
-				ih.letterSpacing = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.letterSpacing = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "word-spacing":
 			switch v = strings.TrimSpace(v); {
@@ -679,7 +683,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				// the font only knows when the text is set.
 				bag.Logger.Warn("word-spacing takes `normal` or a length, ignoring the percentage", "value", v)
 			default:
-				ih.wordSpacing = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.wordSpacing = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "line-height":
 			if v == "normal" {
@@ -691,25 +695,25 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				ih.lineheightFactor = factor
 			} else {
 				// Absolute value like "18pt", "1.5em", "150%"
-				ih.lineheight = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.lineheight = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 				ih.lineheightFactor = 0
 			}
 		case "margin-bottom":
 			// auto is 0 above and below a block (CSS 2.1 §10.6.3).
 			if v != "auto" {
-				ih.marginBottom = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.marginBottom = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "margin-left":
 			if ih.marginLeftAuto = v == "auto"; !ih.marginLeftAuto {
-				ih.marginLeft = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.marginLeft = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "margin-right":
 			if ih.marginRightAuto = v == "auto"; !ih.marginRightAuto {
-				ih.marginRight = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.marginRight = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "margin-top":
 			if v != "auto" {
-				ih.marginTop = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.marginTop = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "page-break-after", "break-after":
 			ih.pageBreakAfter = v
@@ -746,27 +750,27 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			// only act on it later when IsPositioned() is true.
 			ih.position = strings.ToLower(strings.TrimSpace(v))
 		case "top":
-			ih.topOffset = parseOffsetValue(v, curFontSize, ih.DefaultFontSize)
+			ih.topOffset = parseOffsetValue(v, fontSize, ih.DefaultFontSize)
 		case "right":
-			ih.rightOffset = parseOffsetValue(v, curFontSize, ih.DefaultFontSize)
+			ih.rightOffset = parseOffsetValue(v, fontSize, ih.DefaultFontSize)
 		case "bottom":
-			ih.bottomOffset = parseOffsetValue(v, curFontSize, ih.DefaultFontSize)
+			ih.bottomOffset = parseOffsetValue(v, fontSize, ih.DefaultFontSize)
 		case "left":
-			ih.leftOffset = parseOffsetValue(v, curFontSize, ih.DefaultFontSize)
+			ih.leftOffset = parseOffsetValue(v, fontSize, ih.DefaultFontSize)
 		case "z-index":
 			ih.zIndex = parseZIndexValue(v)
 		case "padding-inline-start":
-			ih.paddingInlineStart = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			ih.paddingInlineStart = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 		case "padding-bottom":
-			ih.PaddingBottom = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			ih.PaddingBottom = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 		case "padding-left":
-			ih.PaddingLeft = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			ih.PaddingLeft = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 		case "padding-right":
-			ih.PaddingRight = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			ih.PaddingRight = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 		case "padding-top":
-			ih.PaddingTop = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			ih.PaddingTop = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 		case "-bag-tab-stops":
-			stops, err := parseTabStops(v, curFontSize, ih.DefaultFontSize)
+			stops, err := parseTabStops(v, fontSize, ih.DefaultFontSize)
 			if err != nil {
 				return err
 			}
@@ -775,7 +779,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			if ts, err := strconv.Atoi(v); err == nil {
 				ih.tabsizeSpaces = ts
 			} else {
-				ih.tabsize = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+				ih.tabsize = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			}
 		case "float":
 			// Only the values text flows beside; the paged-media ones
@@ -786,7 +790,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				ih.floatSide = v
 			}
 		case "-bag-float-gutter":
-			ih.floatGutter = max(0, ParseRelativeSize(v, curFontSize, ih.DefaultFontSize))
+			ih.floatGutter = max(0, ParseRelativeSize(v, fontSize, ih.DefaultFontSize))
 		case "clear":
 			if v == "left" || v == "right" || v == "both" || v == "inside" || v == "outside" {
 				ih.clear = v
@@ -904,7 +908,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				}
 			}
 		case "text-indent":
-			ih.indent = ParseRelativeSize(v, curFontSize, ih.DefaultFontSize)
+			ih.indent = ParseRelativeSize(v, fontSize, ih.DefaultFontSize)
 			ih.indentRows = 1
 		case "-bag-italic-correction":
 			// Custom property: heuristic kerns between adjacent slanted
