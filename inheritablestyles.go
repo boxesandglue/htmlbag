@@ -2981,12 +2981,11 @@ func appendGeneratedContent(cb *CSSBuilder, te *frontend.Text, contentValue Styl
 }
 
 // applyFootnoteSettings puts the styles of fn, a footnote element, into the
-// settings of the footnote's body. An inline element has no Text of its own,
-// so the body is a Text made for it, which got the styles of the element
-// around the footnote: the number that formatFootnoteBody puts in front of
-// the note was set with those, at the paragraph's size next to a note made
-// smaller in CSS. parentSize is the font size relative sizes of fn resolve
-// against.
+// settings of the footnote's body, a Text made for it. Without them the
+// number that formatFootnoteBody puts in front of the note was set in the
+// styles of the element around the footnote, at the paragraph's size next
+// to a note made smaller in CSS. parentSize is the font size relative sizes
+// of fn resolve against.
 func (cb *CSSBuilder) applyFootnoteSettings(settings frontend.TypesettingSettings, fn *HTMLItem, ss StylesStack, df *frontend.Document, parentSize bag.ScaledPoint) error {
 	sty := ss.PushStyles()
 	defer ss.PopStyles()
@@ -3099,24 +3098,61 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 			te.Items = append(te.Items, m)
 		}
 
-		// An inline element has no Text of its own: each child below gets
-		// one with the element's settings. A side float is one box, though
-		// (CSS 2.1 §9.7 makes it a block), and each of those Texts would
-		// float on its own, one per run (#83). So the children of a float
-		// that makes more than one go into a Text of the element's own,
-		// which carries the float and the box, and they are its inline
-		// content.
-		outer := te
-		if inlineSideFloatRuns(item) > 1 {
-			te = frontend.NewText()
+		if hl, ok := hyperlinkOf(item); ok {
+			childSettings[frontend.SettingHyperlink] = hl
 		}
 
-		// emitGeneratedContent resolves the pseudo-element's inherited
-		// style (a fresh frame carrying the element's own styles) and
-		// renders the content value via appendGeneratedContent. Used
-		// for both pseudo elements; <li>::before goes through its own
-		// marker path elsewhere.
+		// A non-replaced inline element is a Text of its own, its inline
+		// box: the text of its children goes in as strings, a child
+		// element as its Text. So the margins, the padding and the
+		// background of the element come once around all of its content,
+		// at the start of its first line box and the end of its last
+		// (CSS 2.1 §8.3, §9.4.2), not around each run. The Text of a side
+		// float is the float, one box (CSS 2.1 §9.7, #83). A replaced
+		// element or a leader is its own node in te, without such a Text.
+		box := te
+		var boxStyles *FormattingStyles
+		if hasInlineBox(item) {
+			box = frontend.NewText()
+			boxStyles = ss.PushStyles()
+			defer ss.PopStyles()
+			if err := StylesToStyles(boxStyles, item.Styles, df, currentFontsize); err != nil {
+				return err
+			}
+			applyLangAndHyphens(boxStyles, item.Attributes, df)
+			applyInlineRelativeOffset(boxStyles, item.Styles)
+			cb.applySettings(box.Settings, boxStyles)
+			for k, v := range childSettings {
+				box.Settings[k] = v
+			}
+			if boxStyles.floatSide != "" {
+				if cb.floatGutters == nil {
+					cb.floatGutters = map[*frontend.Text]bag.ScaledPoint{}
+				}
+				cb.floatGutters[box] = boxStyles.floatGutter
+			}
+			te.Items = append(te.Items, box)
+		}
+
+		// emitGeneratedContent renders the content value of a pseudo
+		// element via appendGeneratedContent. In an inline box it takes
+		// the element's styles and is the box's first or last content:
+		// the box's edges are around it, it has none of its own. Without
+		// a box it resolves the pseudo-element's style in a fresh frame
+		// carrying the element's own styles. Used for both pseudo
+		// elements; <li>::before goes through its own marker path
+		// elsewhere.
 		emitGeneratedContent := func(contentValue StyleValue) error {
+			if boxStyles != nil {
+				start := len(box.Items)
+				appendGeneratedContent(cb, box, contentValue, boxStyles, item, ss, anchorPages)
+				for _, itm := range box.Items[start:] {
+					if t, ok := itm.(*frontend.Text); ok {
+						dropInlineBoxSettings(t.Settings)
+					}
+				}
+				return nil
+			}
 			sty := ss.PushStyles()
 			if err := StylesToStyles(sty, item.Styles, df, currentFontsize); err != nil {
 				ss.PopStyles()
@@ -3154,10 +3190,6 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 		}
 
 		switch item.Data {
-		case "a":
-			if hl, ok := hyperlinkOf(item); ok {
-				childSettings[frontend.SettingHyperlink] = hl
-			}
 		case "svg":
 			// Inline <svg>. selection.go has serialised the subtree
 			// onto Attributes["_svgSource"]; parse it via svgreader and
@@ -3569,38 +3601,42 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 				}
 			}
 
-			cld := frontend.NewText()
-			sty := ss.PushStyles()
-			if err := StylesToStyles(sty, item.Styles, df, currentFontsize); err != nil {
-				return err
+			// Descend with this element's resolved size, not the size this
+			// frame was entered with: relative values on the child
+			// (font-size %, em, and the vertical-align sub/super shift)
+			// resolve against the immediate parent, not the paragraph base
+			// size (glu#6).
+			fontsize := currentFontsize
+			if boxStyles != nil {
+				fontsize = boxStyles.Fontsize
 			}
-			applyLangAndHyphens(sty, item.Attributes, df)
-			applyInlineRelativeOffset(sty, item.Styles)
-			cb.applySettings(cld.Settings, sty)
-			for k, v := range childSettings {
-				cld.Settings[k] = v
-			}
-			if isFootnoteElement(effective) {
-				if err := cb.applyFootnoteSettings(cld.Settings, effective, ss, df, sty.Fontsize); err != nil {
+			switch {
+			case isFootnoteElement(effective):
+				// The body of a note is a paragraph of its own, set in
+				// the styles of the note element.
+				fn := frontend.NewText()
+				if err := cb.applyFootnoteSettings(fn.Settings, effective, ss, df, fontsize); err != nil {
+					return err
+				}
+				if err := collectHorizontalNodes(cb, fn, effective, ss, fontsize, defaultFontsize, df, anchorPages); err != nil {
+					return err
+				}
+				box.Items = append(box.Items, insertMarker{Class: InsertFootnote, Body: fn})
+			case isFloatElement(effective):
+				// A top or bottom float is a paragraph of its own. It takes
+				// the text styles of this element, not its box.
+				fl := frontend.NewText()
+				cb.applySettings(fl.Settings, ss.CurrentStyle())
+				dropInlineBoxSettings(fl.Settings)
+				if err := collectHorizontalNodes(cb, fl, effective, ss, fontsize, defaultFontsize, df, anchorPages); err != nil {
+					return err
+				}
+				box.Items = append(box.Items, insertMarker{Class: floatClassFor(effective), Body: fl})
+			default:
+				if err := collectHorizontalNodes(cb, box, effective, ss, fontsize, defaultFontsize, df, anchorPages); err != nil {
 					return err
 				}
 			}
-			// Descend with this element's resolved size (sty.Fontsize), not
-			// the size this frame was entered with: relative values on the
-			// child (font-size %, em, and the vertical-align sub/super shift)
-			// resolve against the immediate parent, not the paragraph base
-			// size (glu#6).
-			if err := collectHorizontalNodes(cb, cld, effective, ss, sty.Fontsize, defaultFontsize, df, anchorPages); err != nil {
-				return err
-			}
-			if isFootnoteElement(effective) {
-				te.Items = append(te.Items, insertMarker{Class: InsertFootnote, Body: cld})
-			} else if isFloatElement(effective) {
-				te.Items = append(te.Items, insertMarker{Class: floatClassFor(effective), Body: cld})
-			} else {
-				te.Items = append(te.Items, cld)
-			}
-			ss.PopStyles()
 
 			lastWasHardBreak = itm.Typ == html.ElementNode && itm.Data == "br"
 		}
@@ -3616,34 +3652,28 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 				}
 			}
 		}
-		if te != outer {
-			return cb.closeFloatGroup(outer, te, item, ss, currentFontsize, df)
-		}
 	}
 	return nil
 }
 
-// inlineSideFloatRuns counts the runs an inline element with a side float
-// makes, a Text for each child and each pseudo-element, and returns 0 for
-// any other element.
-func inlineSideFloatRuns(item *HTMLItem) int {
-	switch item.Styles.Get("float") {
-	case "left", "right", "inside", "outside":
-	default:
-		return 0
+// hasInlineBox reports whether the inline element item is a Text of its
+// own, see collectHorizontalNodes. A replaced element (an image, a formula,
+// an SVG, a barcode, a form control), a <br> and an element whose content is
+// a leader are a node or a Text made for them instead.
+func hasInlineBox(item *HTMLItem) bool {
+	switch item.Data {
+	case "svg", "math", "img", "barcode", "input", "select", "textarea", "br":
+		return false
 	}
-	n := len(item.Children)
-	for _, pseudo := range []string{"before::content", "after::content"} {
-		if c, ok := item.Styles[pseudo]; ok && !c.isEmpty() {
-			n++
-		}
+	if fn, _, ok := item.Styles["content"].function(); ok && fn == "leader" {
+		return false
 	}
-	return n
+	return true
 }
 
-// floatBoxSettings are the settings of an inline element's box, which its
-// runs carry as well when it has no Text of its own.
-var floatBoxSettings = []frontend.SettingType{
+// inlineBoxSettings are the settings of an inline element's box: its
+// float, its border, background, padding, margins and size.
+var inlineBoxSettings = []frontend.SettingType{
 	settingFloat, settingClear,
 	frontend.SettingBackgroundColor,
 	frontend.SettingBorderTopWidth, frontend.SettingBorderRightWidth, frontend.SettingBorderBottomWidth, frontend.SettingBorderLeftWidth,
@@ -3655,32 +3685,13 @@ var floatBoxSettings = []frontend.SettingType{
 	frontend.SettingWidth, frontend.SettingHeight,
 }
 
-// closeFloatGroup gives group, which holds the runs of the inline element
-// item with a side float, the element's settings, takes the float and the
-// box off the runs, and adds group to outer.
-func (cb *CSSBuilder) closeFloatGroup(outer, group *frontend.Text, item *HTMLItem, ss StylesStack, currentFontsize bag.ScaledPoint, df *frontend.Document) error {
-	sty := ss.PushStyles()
-	defer ss.PopStyles()
-	if err := StylesToStyles(sty, item.Styles, df, currentFontsize); err != nil {
-		return err
+// dropInlineBoxSettings removes the settings of a box from s, the settings
+// of content inside the box, so the box is not painted or floated a second
+// time.
+func dropInlineBoxSettings(s frontend.TypesettingSettings) {
+	for _, k := range inlineBoxSettings {
+		delete(s, k)
 	}
-	applyLangAndHyphens(sty, item.Attributes, df)
-	cb.applySettings(group.Settings, sty)
-	if cb != nil {
-		if cb.floatGutters == nil {
-			cb.floatGutters = map[*frontend.Text]bag.ScaledPoint{}
-		}
-		cb.floatGutters[group] = sty.floatGutter
-	}
-	for _, itm := range group.Items {
-		if run, ok := itm.(*frontend.Text); ok {
-			for _, k := range floatBoxSettings {
-				delete(run.Settings, k)
-			}
-		}
-	}
-	outer.Items = append(outer.Items, group)
-	return nil
 }
 
 // openTypeFeatures is the feature list for the shaper. font-feature-settings

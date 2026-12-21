@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/boxesandglue/boxesandglue/backend/bag"
+	"github.com/boxesandglue/boxesandglue/backend/color"
 	"github.com/boxesandglue/boxesandglue/backend/node"
 	"github.com/boxesandglue/boxesandglue/frontend"
 )
@@ -192,12 +193,13 @@ func TestAFloatedSpanWithSeveralRunsIsOneFloat(t *testing.T) {
 	}
 }
 
-// The runs of such a float are its inline content: the float and the box
-// (background, border, padding, width) are on the element's Text alone, so
-// a run neither floats again nor paints the padding a second time.
+// The content of such a float is the inline content of the element's Text:
+// the float and the box (background, border, padding, width) are on that
+// Text alone, so nothing in it floats again or paints the padding a second
+// time.
 func TestAFloatedSpansRunsCarryNoBox(t *testing.T) {
 	cb := floatBuilder(t)
-	te, err := cb.HTMLToText(`<!DOCTYPE html><html><body><div><span style="float: left; width: 50pt; padding: 4pt; background-color: yellow">A<br>B</span></div></body></html>`)
+	te, err := cb.HTMLToText(`<!DOCTYPE html><html><body><div><span style="float: left; width: 50pt; padding: 4pt; background-color: yellow">A<br>B<b>C</b></span></div></body></html>`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,20 +223,30 @@ func TestAFloatedSpansRunsCarryNoBox(t *testing.T) {
 	if _, ok := group.Settings[frontend.SettingPaddingLeft]; !ok {
 		t.Error("the float has lost its padding")
 	}
-	runs := 0
-	for _, itm := range group.Items {
-		run, ok := itm.(*frontend.Text)
-		if !ok {
-			continue
-		}
-		runs++
-		for _, k := range []frontend.SettingType{settingFloat, frontend.SettingPaddingLeft, frontend.SettingBackgroundColor, frontend.SettingWidth} {
-			if _, has := run.Settings[k]; has {
-				t.Errorf("run %d carries setting %v of the float's box", runs, k)
+	// A, the break, B and the Text of <b>.
+	if len(group.Items) != 4 {
+		t.Fatalf("the float holds %d items, want 4: %v", len(group.Items), group.Items)
+	}
+	var check func(items []any)
+	check = func(items []any) {
+		for _, itm := range items {
+			run, ok := itm.(*frontend.Text)
+			if !ok {
+				continue
 			}
+			if _, has := run.Settings[settingFloat]; has {
+				t.Errorf("content %v floats again", run.Items)
+			}
+			if bg, _ := run.Settings[frontend.SettingBackgroundColor].(*color.Color); bg != nil {
+				t.Errorf("content %v carries the background of the float's box", run.Items)
+			}
+			for _, k := range []frontend.SettingType{frontend.SettingPaddingLeft, frontend.SettingWidth} {
+				if v, _ := run.Settings[k].(bag.ScaledPoint); v != 0 {
+					t.Errorf("content %v carries setting %v of the float's box", run.Items, k)
+				}
+			}
+			check(run.Items)
 		}
 	}
-	if runs != 3 {
-		t.Errorf("the float holds %d runs, want 3 (A, the break, B)", runs)
-	}
+	check(group.Items)
 }

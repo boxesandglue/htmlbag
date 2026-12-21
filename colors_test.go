@@ -267,8 +267,9 @@ func TestBackgroundIsPaintedOnce(t *testing.T) {
 		{"block with a paragraph", `<div ` + bg + `><p>a</p><p>b</p></div>`, 1},
 		{"nested blocks", `<div ` + bg + `><div><div><p>a</p></div></div></div>`, 1},
 		{"list", `<ul ` + bg + `><li>a</li><li>b</li></ul>`, 1},
-		// One box per run, each from the font of the run. They abut.
-		{"inline with a child", `<p><span ` + bg + `>a <b>b</b> c</span></p>`, 3},
+		// One box for the inline element, its child included, from the
+		// element's font (CSS 2.1 §10.6.1, the content area).
+		{"inline with a child", `<p><span ` + bg + `>a <b>b</b> c</span></p>`, 1},
 		{"table", `<table ` + bg + `><tr><td>a</td><td>b</td></tr></table>`, 1},
 		{"row", `<table><tr ` + bg + `><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>`, 2},
 		{"row group", `<table><tbody ` + bg + `><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table>`, 2},
