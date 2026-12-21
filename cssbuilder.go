@@ -3281,28 +3281,18 @@ func (cb *CSSBuilder) outputTableRows(tableVL *node.VList, buildHeadersFn any, y
 		return box
 	}
 
-	placeFooters := func() error {
-		if footerCount == 0 {
-			return nil
-		}
-		footers, err := buildFooters()
-		if err != nil {
-			return err
-		}
-		for _, ft := range footers {
-			h := ft.Height + ft.Depth
-			ft.SetPrev(nil)
-			ft.SetNext(nil)
-			box := node.NewVList()
-			box.List = ft
-			box.Width = tableWidth
-			box.Height = h
-			propagateFlowChild(tableVL, box)
-			fc.cur.output(*y, shifted(box), h)
-			*y -= h
-		}
+	placeFooterRow := func(ft node.Node) {
+		h := vlistNodeHeight(ft)
+		ft.SetPrev(nil)
+		ft.SetNext(nil)
+		box := node.NewVList()
+		box.List = ft
+		box.Width = tableWidth
+		box.Height = h
+		propagateFlowChild(tableVL, box)
+		fc.cur.output(*y, shifted(box), h)
+		*y -= h
 		*pageHasContent = true
-		return nil
 	}
 
 	// breakTo goes on in the next region. An occupied one takes the table
@@ -3398,9 +3388,13 @@ func (cb *CSSBuilder) outputTableRows(tableVL *node.VList, buildHeadersFn any, y
 			// breaking so it appears on every spanned page. At i == 0 no
 			// row of this table is on the page yet, unless it is carried
 			// from a split, so there is nothing for a footer to close off.
-			if i > 0 || carry {
-				if err := placeFooters(); err != nil {
+			if footerCount > 0 && (i > 0 || carry) {
+				footers, err := buildFooters()
+				if err != nil {
 					return err
+				}
+				for _, ft := range footers {
+					placeFooterRow(ft)
 				}
 			}
 			need := fitH
@@ -3518,8 +3512,12 @@ func (cb *CSSBuilder) outputTableRows(tableVL *node.VList, buildHeadersFn any, y
 		}
 	}
 
-	// Footer on the last page.
-	return placeFooters()
+	// Only the original footer rows carry the structure tags. Use them
+	// on the last page, leaving the repeated copies as artifacts.
+	for _, ft := range rows[dataEnd:] {
+		placeFooterRow(ft)
+	}
+	return nil
 }
 
 func keepsWithNext(n node.Node) bool {
