@@ -203,3 +203,31 @@ func TestFragmentsDoNotNest(t *testing.T) {
 		}
 	}
 }
+
+// Repeated headers and footers are artifacts. Only the last footer carries
+// the cell's marked content, even though every copy displays the same text.
+func TestSplitTableFooterTaggedLast(t *testing.T) {
+	const rows = 100
+	pdf := taggedContent(t, "<table><thead><tr><th>Head</th></tr></thead>"+
+		"<tfoot><tr><td>Foot</td></tr></tfoot>"+
+		strings.Repeat("<tr><td>Row</td></tr>", rows)+"</table>")
+	var tagged, artifacts int
+	var lastTagged bool
+	for _, m := range markedContent.FindAllStringSubmatch(pdf, -1) {
+		if !strings.Contains(m[2], "TJ") {
+			continue
+		}
+		lastTagged = m[1] != "/Artifact BMC"
+		if lastTagged {
+			tagged++
+		} else {
+			artifacts++
+		}
+	}
+	if artifacts == 0 {
+		t.Fatal("expected a table with repeated rows")
+	}
+	if !lastTagged || tagged != rows+2 {
+		t.Errorf("last footer tagged: %t, tagged cells: %d, want true and %d", lastTagged, tagged, rows+2)
+	}
+}
