@@ -427,13 +427,35 @@ type Page struct {
 	// Attributes holds the page's own declarations in cascade order, ready
 	// for resolveDeclarations. Kept unresolved so a later stylesheet can add
 	// to the list before the shorthands are expanded.
-	Attributes    []declaration
-	Papersize     string
-	MarginLeft    string
-	MarginRight   string
-	MarginTop     string
-	MarginBottom  string
-	pageareaRules map[string][]qrule
+	Attributes   []declaration
+	Papersize    string
+	MarginLeft   string
+	MarginRight  string
+	MarginTop    string
+	MarginBottom string
+	// pageareaRules holds the declarations of each margin box in cascade
+	// order, keyed by the area name without "@". PageArea and
+	// PageAreaContent are resolved from it, so a later @page rule (or a
+	// pseudo page merged over the generic rule) adds to a margin box
+	// instead of replacing it (issue #127).
+	pageareaRules map[string][]declaration
+}
+
+// resolvePageAreas computes PageArea and PageAreaContent from the
+// cascaded margin box declarations. The last content declaration of a box
+// wins, like every other property.
+func (pg *Page) resolvePageAreas() {
+	pg.PageArea = make(map[string]StyleMap, len(pg.pageareaRules))
+	pg.PageAreaContent = make(map[string][]ContentToken, len(pg.pageareaRules))
+	for area, decls := range pg.pageareaRules {
+		pg.PageArea[area] = resolveDeclarations(decls)
+		for i := len(decls) - 1; i >= 0; i-- {
+			if decls[i].property == "content" {
+				pg.PageAreaContent[area] = parseContentTokens(decls[i].value)
+				break
+			}
+		}
+	}
 }
 
 // NamedPage returns the @page rule for the given page name, with the
@@ -1144,9 +1166,6 @@ func (c *CSS) doPageRule(block *sBlock) {
 
 func (c *CSS) doPage(selector string, block *sBlock) {
 	pg := c.Pages[selector]
-	if pg.pageareaRules == nil {
-		pg.pageareaRules = make(map[string][]qrule)
-	}
 	for _, v := range block.rules {
 		switch v.key.String() {
 		case "size":
@@ -1178,34 +1197,21 @@ func (c *CSS) doPage(selector string, block *sBlock) {
 			pg.Attributes = append(pg.Attributes, declaration{property: v.key.String(), value: v.value})
 		}
 	}
-	for _, rule := range block.childAtRules {
-		for _, r := range rule.rules {
-			c.resolveURITokens(r.value)
+	if len(block.childAtRules) > 0 {
+		if pg.pageareaRules == nil {
+			pg.pageareaRules = make(map[string][]declaration)
 		}
-		pg.pageareaRules[rule.name] = rule.rules
-	}
-	if pg.PageArea == nil {
-		pg.PageArea = make(map[string]StyleMap)
-	}
-	for k, v := range pg.pageareaRules {
-		decls := make([]declaration, 0, len(v))
-		for _, r := range v {
-			decls = append(decls, declaration{property: r.key.String(), value: r.value})
-		}
-		pg.PageArea[strings.TrimPrefix(k, "@")] = resolveDeclarations(decls)
-	}
-
-	if pg.PageAreaContent == nil {
-		pg.PageAreaContent = make(map[string][]ContentToken)
-	}
-	for areaName, rules := range pg.pageareaRules {
-		for _, r := range rules {
-			if r.key.String() == "content" {
-				pg.PageAreaContent[strings.TrimPrefix(areaName, "@")] = parseContentTokens(r.value)
-				break
+		for _, rule := range block.childAtRules {
+			area := strings.TrimPrefix(rule.name, "@")
+			// An empty block still declares the box.
+			pg.pageareaRules[area] = pg.pageareaRules[area]
+			for _, r := range rule.rules {
+				c.resolveURITokens(r.value)
+				pg.pageareaRules[area] = append(pg.pageareaRules[area], declaration{property: r.key.String(), value: r.value})
 			}
 		}
 	}
+	pg.resolvePageAreas()
 
 	c.Pages[selector] = pg
 }

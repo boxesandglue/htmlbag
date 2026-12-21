@@ -514,3 +514,49 @@ func TestSelectorHashAnywhere(t *testing.T) {
 		})
 	}
 }
+
+// TestPageAreaCascade: margin box declarations cascade per property across
+// @page rules (issue #127). A second rule with the same selector, a pseudo
+// page and a named page each add to the box of the generic rule instead of
+// replacing it, and the last content declaration wins.
+func TestPageAreaCascade(t *testing.T) {
+	str := `
+	@page {
+		@top-left { font-style: italic; color: red; content: "A"; }
+		@bottom-left { }
+	}
+	@page { @top-left { content: "B"; } }
+	@page :first { @top-left { color: blue; } }
+	@page chapter { @top-left { content: "C"; content: "D"; } }`
+	cp := NewCSSParser()
+	if err := cp.AddCSSText(str); err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, pg Page, content, color string) {
+		t.Helper()
+		area := pg.PageArea["top-left"]
+		if got := area.Get("font-style"); got != "italic" {
+			t.Errorf("%s: font-style = %q, want italic", name, got)
+		}
+		if got := area.Get("color"); got != color {
+			t.Errorf("%s: color = %q, want %q", name, got, color)
+		}
+		tokens := pg.PageAreaContent["top-left"]
+		if len(tokens) != 1 || tokens[0].Value != content {
+			t.Errorf("%s: content = %v, want %q", name, tokens, content)
+		}
+	}
+	base := cp.Pages[""]
+	check("@page", base, "B", "red")
+	if _, ok := base.PageArea["bottom-left"]; !ok {
+		t.Errorf("@page: the empty bottom-left block is missing")
+	}
+	check("@page :first", mergePageWithBase(cp.Pages[":first"], base), "B", "blue")
+	chapter, ok := cp.NamedPage("chapter")
+	if !ok {
+		t.Fatal("NamedPage(chapter) not found")
+	}
+	check("@page chapter", *chapter, "D", "red")
+	// The merge must leave the generic rule untouched.
+	check("@page after merges", cp.Pages[""], "B", "red")
+}

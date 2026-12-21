@@ -683,9 +683,10 @@ func (cb *CSSBuilder) getPageType() *Page {
 // generic @page rule rather than replacing it. Scalar string fields
 // fall back to base when the pseudo leaves them empty; Attributes are
 // concatenated in cascade order (base first, pseudo second, so pseudo
-// wins in resolveDeclarations); PageArea / PageAreaContent maps are
-// unioned, with the pseudo's entry replacing the base's for any area
-// declared in both. Without this merge a pseudo that omits "size" or
+// wins in resolveDeclarations); the margin box declarations are
+// concatenated per area the same way and resolved again, so a pseudo
+// that only sets the content of a box keeps the base's font and color
+// (issue #127). Without this merge a pseudo that omits "size" or
 // "margin" propagates "" into bag.SP and aborts page setup with
 // ErrConversion.
 func mergePageWithBase(pseudo, base Page) Page {
@@ -711,25 +712,18 @@ func mergePageWithBase(pseudo, base Page) Page {
 		combined = append(combined, pseudo.Attributes...)
 		merged.Attributes = combined
 	}
-	if len(base.PageArea) > 0 {
-		union := make(map[string]StyleMap, len(base.PageArea)+len(pseudo.PageArea))
-		for k, v := range base.PageArea {
-			union[k] = v
+	if len(base.pageareaRules) > 0 {
+		areas := make(map[string][]declaration, len(base.pageareaRules)+len(pseudo.pageareaRules))
+		for area, decls := range base.pageareaRules {
+			areas[area] = decls
 		}
-		for k, v := range pseudo.PageArea {
-			union[k] = v
+		for area, decls := range pseudo.pageareaRules {
+			combined := make([]declaration, 0, len(areas[area])+len(decls))
+			combined = append(combined, areas[area]...)
+			areas[area] = append(combined, decls...)
 		}
-		merged.PageArea = union
-	}
-	if len(base.PageAreaContent) > 0 {
-		union := make(map[string][]ContentToken, len(base.PageAreaContent)+len(pseudo.PageAreaContent))
-		for k, v := range base.PageAreaContent {
-			union[k] = v
-		}
-		for k, v := range pseudo.PageAreaContent {
-			union[k] = v
-		}
-		merged.PageAreaContent = union
+		merged.pageareaRules = areas
+		merged.resolvePageAreas()
 	}
 	return merged
 }
