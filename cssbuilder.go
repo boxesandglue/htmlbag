@@ -993,8 +993,10 @@ func (cb *CSSBuilder) drawPageBackgroundColor(col *color.Color, wd, ht bag.Scale
 }
 
 // drawPageBackgroundImage paints a CSS `@page { background-image: url(...) }`
-// onto the current page, scaled to fill the whole sheet and its bleed. The
-// optional custom property `-bag-background-page: N` selects the source page of a multi-page
+// onto the current page, scaled to fill the whole sheet and its bleed. An SVG
+// is drawn like an SVG in <img>, its colors resolve through the document, so
+// a fill that names an @-bag-color becomes that color. The optional custom
+// property `-bag-background-page: N` selects the source page of a multi-page
 // PDF (default 1), so a two-page letterhead can drive page 1 vs. page 2+ via
 // `@page :first` / `@page`. It is called for every page, so per-page @page
 // selectors (:first/:left/:right) yield per-page backgrounds without the
@@ -1006,6 +1008,20 @@ func (cb *CSSBuilder) drawPageBackgroundImage(res StyleMap, wd, ht bag.ScaledPoi
 	// up a second time.
 	filename, ok := res["background-image"].uri()
 	if !ok || filename == "" || filename == "none" {
+		return nil
+	}
+	bleed := cb.frontend.Doc.Bleed
+	if hasSVGExt(filename) {
+		svgDoc, err := parseSVGFile(filename)
+		if err != nil {
+			bag.Logger.Warn("page background-image could not be loaded", "filename", filename, "error", err)
+			return nil
+		}
+		df := cb.frontend
+		svgNode := createSVGNode(df, svgDoc, nil, wd+2*bleed, ht+2*bleed, svgTextRenderer(df, nil), nil)
+		rvl := node.Vpack(svgNode)
+		rvl.Attributes = node.H{"origin": "page background image"}
+		cb.frontend.Doc.CurrentPage.OutputAt(-bleed, ht+bleed, rvl)
 		return nil
 	}
 	pageno := 1
@@ -1020,7 +1036,6 @@ func (cb *CSSBuilder) drawPageBackgroundImage(res StyleMap, wd, ht bag.ScaledPoi
 		return nil
 	}
 	imgNode := cb.frontend.Doc.CreateImageNodeFromImagefile(imgf, pageno, "/MediaBox")
-	bleed := cb.frontend.Doc.Bleed
 	imgNode.Width = wd + 2*bleed
 	imgNode.Height = ht + 2*bleed
 	rvl := node.Vpack(imgNode)

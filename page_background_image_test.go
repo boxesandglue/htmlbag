@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/boxesandglue/boxesandglue/backend/bag"
 	"github.com/boxesandglue/boxesandglue/backend/document"
 	"github.com/boxesandglue/boxesandglue/backend/node"
 	"github.com/boxesandglue/boxesandglue/frontend"
@@ -260,5 +261,65 @@ func TestPageBackgroundImageWarnsThroughBagLogger(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "page background-image could not be loaded") {
 		t.Errorf("bag.Logger got %q, want the background-image warning", buf.String())
+	}
+}
+
+// TestPageBackgroundImageSVG (#126): an SVG page background is drawn like an
+// SVG in <img>, over the whole sheet and its bleed, and a fill that names an
+// @-bag-color takes the spot color of the document.
+func TestPageBackgroundImageSVG(t *testing.T) {
+	dir := t.TempDir()
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="200pt" height="200pt" viewBox="0 0 200 200">
+  <polygon points="0,200 20,200 0,150" fill="corner"/>
+</svg>`
+	if err := os.WriteFile(filepath.Join(dir, "corners.svg"), []byte(svg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fe, err := frontend.NewForWriter(&bytes.Buffer{})
+	if err != nil {
+		t.Fatalf("frontend.NewForWriter: %v", err)
+	}
+	if err := LoadIncludedFonts(fe); err != nil {
+		t.Fatalf("LoadIncludedFonts: %v", err)
+	}
+	cb, err := New(fe, NewCSSParserWithDefaults())
+	if err != nil {
+		t.Fatalf("htmlbag.New: %v", err)
+	}
+	cb.css.FileFinder = func(s string) (string, error) {
+		return filepath.Join(dir, s), nil
+	}
+	css := `@-bag-color corner { model: spotcolor; colorname: "PANTONE 123 C"; c: 0; m: 23; y: 100; k: 0; }
+	        @page { size: 200pt 200pt; margin: 10pt; bleed: 3pt; background-image: url(corners.svg); }`
+	if err := cb.AddCSS(css); err != nil {
+		t.Fatalf("AddCSS: %v", err)
+	}
+	if err := cb.InitPage(); err != nil {
+		t.Fatalf("InitPage: %v", err)
+	}
+	var svgRule *node.Rule
+	for _, obj := range cb.frontend.Doc.CurrentPage.Objects {
+		if obj.Vlist == nil {
+			continue
+		}
+		if o, _ := obj.Vlist.Attributes["origin"].(string); o != "page background image" {
+			continue
+		}
+		if r, ok := obj.Vlist.List.(*node.Rule); ok {
+			svgRule = r
+		}
+	}
+	if svgRule == nil {
+		t.Fatal("no SVG page background placed")
+	}
+	if want := bag.MustSP("206pt"); svgRule.Width != want || svgRule.Height != want {
+		t.Errorf("SVG background = %s x %s, want %s x %s (sheet and bleed)", svgRule.Width, svgRule.Height, want, want)
+	}
+	spot := fe.DefinedColor("corner")
+	if spot == nil {
+		t.Fatal("@-bag-color corner not defined")
+	}
+	if want := strings.TrimSpace(spot.PDFStringNonStroking()); !strings.Contains(svgRule.Pre, want) {
+		t.Errorf("SVG background does not select the spot color %q:\n%s", want, svgRule.Pre)
 	}
 }

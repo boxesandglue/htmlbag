@@ -18,18 +18,23 @@ func hasSVGExt(url string) bool {
 	return strings.HasSuffix(strings.ToLower(url), ".svg")
 }
 
+// parseSVGFile reads and parses the SVG file filename.
+func parseSVGFile(filename string) (*svgreader.Document, error) {
+	f, err := os.Open(filename)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return svgreader.Parse(f)
+}
+
 // loadSVGForMarginBox parses an SVG file and produces an image node sized
 // to fit the margin box height while preserving the SVG's natural aspect
 // ratio. Returns ok=false on any I/O or parse failure (caller falls back
 // to an empty margin box, matching the silent-fail behaviour of the
 // raster/PDF path).
 func loadSVGForMarginBox(filename string, boxHt bag.ScaledPoint, df *frontend.Document) (*node.Rule, bool) {
-	f, err := os.Open(filename)
-	if err != nil {
-		return nil, false
-	}
-	defer f.Close()
-	svgDoc, err := svgreader.Parse(f)
+	svgDoc, err := parseSVGFile(filename)
 	if err != nil {
 		return nil, false
 	}
