@@ -32,7 +32,7 @@ type objectViewBox struct {
 // parseObjectViewBox reads an object-view-box value. It returns nil for none
 // (and an empty value), and nil with a warning for anything it does not
 // support.
-func parseObjectViewBox(v string, fontsize, rootFontsize bag.ScaledPoint) *objectViewBox {
+func parseObjectViewBox(v string, lengths lengthContext) *objectViewBox {
 	s := strings.ToLower(strings.TrimSpace(v))
 	if s == "" || s == "none" {
 		return nil
@@ -59,7 +59,7 @@ func parseObjectViewBox(v string, fontsize, rootFontsize bag.ScaledPoint) *objec
 	}
 	vals := make([]insetValue, len(fields))
 	for i, f := range fields {
-		iv, ok := parseInsetValue(f, fontsize, rootFontsize)
+		iv, ok := parseInsetValue(f, lengths)
 		if !ok {
 			bag.Logger.Warn("object-view-box: inset() needs one to four lengths or percentages, ignoring it", "value", v)
 			return nil
@@ -80,7 +80,7 @@ func parseObjectViewBox(v string, fontsize, rootFontsize bag.ScaledPoint) *objec
 	return ovb
 }
 
-func parseInsetValue(f string, fontsize, rootFontsize bag.ScaledPoint) (insetValue, bool) {
+func parseInsetValue(f string, lengths lengthContext) (insetValue, bool) {
 	if p, ok := strings.CutSuffix(f, "%"); ok {
 		pct, err := strconv.ParseFloat(p, 64)
 		if err != nil {
@@ -91,11 +91,9 @@ func parseInsetValue(f string, fontsize, rootFontsize bag.ScaledPoint) (insetVal
 	if f == "0" {
 		return insetValue{}, true
 	}
-	if strings.HasSuffix(f, "em") {
-		if _, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSuffix(f, "em"), "r"), 64); err != nil {
-			return insetValue{}, false
-		}
-		return insetValue{length: ParseRelativeSize(f, fontsize, rootFontsize)}, true
+	if isFontRelative(f) {
+		l, ok := lengths.length(f)
+		return insetValue{length: l}, ok
 	}
 	sp, err := bag.SP(f)
 	if err != nil {
@@ -122,9 +120,9 @@ func (ovb *objectViewBox) region(naturalWd, naturalHt bag.ScaledPoint) (*node.Im
 
 // imageCrop resolves the object-view-box of an image with the given natural
 // size. It returns nil when there is none to apply.
-func imageCrop(item *HTMLItem, naturalWd, naturalHt, fontsize, rootFontsize bag.ScaledPoint) *node.ImageCrop {
+func imageCrop(item *HTMLItem, naturalWd, naturalHt bag.ScaledPoint, lengths lengthContext) *node.ImageCrop {
 	v := item.Styles.Get("object-view-box")
-	ovb := parseObjectViewBox(v, fontsize, rootFontsize)
+	ovb := parseObjectViewBox(v, lengths)
 	if ovb == nil || naturalWd <= 0 || naturalHt <= 0 {
 		return nil
 	}

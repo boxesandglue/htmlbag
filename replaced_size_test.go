@@ -107,8 +107,10 @@ func TestReplacedLength(t *testing.T) {
 		{"2", "0pt", false},
 		{"max-content", "0pt", false},
 		{"xem", "0pt", false},
+		{"2ex", "8pt", true},
+		{"2ch", "12pt", true},
 	} {
-		got, ok := replacedLength(tc.in, fs, root)
+		got, ok := replacedLength(tc.in, lengthContext{percent: fs, em: fs, rem: root, units: func() fontUnits { return fontUnits{ex: 0.4, ch: 0.6} }})
 		if ok != tc.ok || got != bag.MustSP(tc.want) {
 			t.Errorf("replacedLength(%q) = %s, %v, want %s, %v", tc.in, got, ok, tc.want, tc.ok)
 		}

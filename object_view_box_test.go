@@ -31,7 +31,7 @@ func TestParseObjectViewBox(t *testing.T) {
 		{"INSET(50% 0 0 0)", node.ImageCrop{X: 0, Y: 100, Width: 400, Height: 100}},
 	}
 	for _, tc := range tests {
-		ovb := parseObjectViewBox(tc.value, fs, fs)
+		ovb := parseObjectViewBox(tc.value, lengthContext{percent: fs, em: fs, rem: fs})
 		if ovb == nil {
 			t.Errorf("%s: not parsed", tc.value)
 			continue
@@ -58,7 +58,7 @@ func TestParseObjectViewBoxUnsupported(t *testing.T) {
 	fs := bag.MustSP("10pt")
 	for _, v := range []string{"none", ""} {
 		if w := captureWarnings(t, func() {
-			if parseObjectViewBox(v, fs, fs) != nil {
+			if parseObjectViewBox(v, lengthContext{percent: fs, em: fs, rem: fs}) != nil {
 				t.Errorf("%q: got a view box, want none", v)
 			}
 		}); w != "" {
@@ -67,7 +67,7 @@ func TestParseObjectViewBoxUnsupported(t *testing.T) {
 	}
 	for _, v := range []string{"xywh(0 0 10pt 10pt)", "rect(0 10pt 10pt 0)", "inset()", "inset(1pt 2pt 3pt 4pt 5pt)", "inset(red)", "inset(10pt", "10pt"} {
 		if w := captureWarnings(t, func() {
-			if parseObjectViewBox(v, fs, fs) != nil {
+			if parseObjectViewBox(v, lengthContext{percent: fs, em: fs, rem: fs}) != nil {
 				t.Errorf("%q: got a view box, want it ignored", v)
 			}
 		}); !strings.Contains(w, "object-view-box") {
@@ -75,7 +75,7 @@ func TestParseObjectViewBoxUnsupported(t *testing.T) {
 		}
 	}
 	w := captureWarnings(t, func() {
-		ovb := parseObjectViewBox("inset(10pt round 5pt)", fs, fs)
+		ovb := parseObjectViewBox("inset(10pt round 5pt)", lengthContext{percent: fs, em: fs, rem: fs})
 		if ovb == nil || ovb.inset[0].length != bag.MustSP("10pt") {
 			t.Errorf("inset with round: got %+v, want the insets read", ovb)
 		}

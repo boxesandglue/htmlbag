@@ -40,7 +40,7 @@ func (d imageDims) needsContainerWidth() bool {
 // counts as auto, as it does in a browser for a block of auto height.
 // em resolves against fontsize, the font size of the element itself,
 // rem against rootsize.
-func replacedElementDims(item *HTMLItem, fontsize, rootsize bag.ScaledPoint) imageDims {
+func replacedElementDims(item *HTMLItem, lengths lengthContext) imageDims {
 	var d imageDims
 	if v := item.Attributes["width"]; v != "" {
 		// bag.MustSP panics on "100%", so the percentage goes first.
@@ -58,14 +58,14 @@ func replacedElementDims(item *HTMLItem, fontsize, rootsize bag.ScaledPoint) ima
 	if v := item.Styles.Get("width"); v != "" {
 		if pct, isPct := parseSVGPercentWidth(v); isPct {
 			d.wd, d.widthPct = 0, pct
-		} else if sp, ok := replacedLength(v, fontsize, rootsize); ok {
+		} else if sp, ok := replacedLength(v, lengths); ok {
 			d.wd, d.widthPct = sp, 0
 		} else if strings.EqualFold(strings.TrimSpace(v), "auto") {
 			d.wd, d.widthPct = 0, 0
 		}
 	}
 	if v := item.Styles.Get("height"); v != "" {
-		if sp, ok := replacedLength(v, fontsize, rootsize); ok {
+		if sp, ok := replacedLength(v, lengths); ok {
 			d.ht = sp
 		} else if strings.EqualFold(strings.TrimSpace(v), "auto") || strings.HasSuffix(strings.TrimSpace(v), "%") {
 			d.ht = 0
@@ -77,7 +77,7 @@ func replacedElementDims(item *HTMLItem, fontsize, rootsize bag.ScaledPoint) ima
 		// no cap.
 		if pct, isPct := parseSVGPercentWidth(v); isPct {
 			d.maxPct = pct
-		} else if sp, ok := replacedLength(v, fontsize, rootsize); ok {
+		} else if sp, ok := replacedLength(v, lengths); ok {
 			d.maxWd = sp
 		}
 	}
@@ -95,24 +95,19 @@ func attrLength(v string) (bag.ScaledPoint, error) {
 	return bag.SP(v)
 }
 
-// replacedLength reads a CSS length, absolute or in em or rem. Keywords,
-// percentages and numbers without a unit report false. Unlike
-// ParseRelativeSize, which reads font sizes, it does not take a bare
-// number as a factor or an unknown value as the font size.
-func replacedLength(v string, fontsize, rootsize bag.ScaledPoint) (bag.ScaledPoint, bool) {
+// replacedLength reads a CSS length, absolute or in em, rem, ex or ch.
+// Keywords, percentages and numbers without a unit report false. Unlike
+// ParseRelativeSize, which reads font sizes, it does not take a bare number
+// as a factor or an unknown value as the font size.
+func replacedLength(v string, lengths lengthContext) (bag.ScaledPoint, bool) {
 	v = strings.ToLower(strings.TrimSpace(v))
 	if sp, err := bag.SP(v); err == nil {
 		return sp, true
 	}
-	for _, unit := range []string{"rem", "em"} {
-		if num, ok := strings.CutSuffix(v, unit); ok {
-			if _, err := strconv.ParseFloat(num, 64); err != nil {
-				return 0, false
-			}
-			return ParseRelativeSize(v, fontsize, rootsize), true
-		}
+	if !isFontRelative(v) {
+		return 0, false
 	}
-	return 0, false
+	return lengths.length(v)
 }
 
 // eagerWidth is the width to render an image at that needs no container

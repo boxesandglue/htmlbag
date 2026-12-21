@@ -89,7 +89,9 @@ func (cb *CSSBuilder) formControlItem(item *HTMLItem, sty, parent *FormattingSty
 	if fc.lineHt <= 0 {
 		fc.lineHt = sty.Fontsize * 6 / 5
 	}
-	fc.dims = replacedElementDims(item, sty.Fontsize, rootsize)
+	lengths := sty.lengths()
+	lengths.rem = rootsize
+	fc.dims = replacedElementDims(item, lengths)
 
 	// What the box shows is text of its own: it inherits the font, but not
 	// what places the box in the line around it.

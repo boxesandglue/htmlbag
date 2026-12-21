@@ -34,7 +34,7 @@ func TestParseTabStops(t *testing.T) {
 		}},
 		{"1cm leader(',')", []frontend.TabStop{{Position: bag.MustSP("1cm"), Leader: ","}}},
 	} {
-		got, err := parseTabStops(tc.in, fs, fs)
+		got, err := parseTabStops(tc.in, lengthContext{percent: fs, em: fs, rem: fs})
 		if err != nil {
 			t.Errorf("%s: %v", tc.in, err)
 			continue
@@ -50,7 +50,7 @@ func TestParseTabStops(t *testing.T) {
 		}
 	}
 	for _, in := range []string{"", "end", "1cm 2cm", "1cm end center", "1cm decimal()", "1cm leader(x)", "abc", "1cm leader('.') leader('-')"} {
-		if _, err := parseTabStops(in, fs, fs); err == nil {
+		if _, err := parseTabStops(in, lengthContext{percent: fs, em: fs, rem: fs}); err == nil {
 			t.Errorf("%q: no error", in)
 		}
 	}

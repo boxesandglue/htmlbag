@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/boxesandglue/boxesandglue/backend/bag"
 	"github.com/boxesandglue/boxesandglue/backend/node"
 	"github.com/boxesandglue/boxesandglue/frontend"
 )
@@ -21,14 +20,14 @@ import (
 // processor they follow the text direction. A percentage is a part of the
 // paragraph width, resolved when the paragraph is broken into lines. none
 // returns an empty, non-nil list, which switches inherited stops off.
-func parseTabStops(v string, cur, root bag.ScaledPoint) ([]frontend.TabStop, error) {
+func parseTabStops(v string, lengths lengthContext) ([]frontend.TabStop, error) {
 	v = strings.TrimSpace(v)
 	if v == "none" {
 		return []frontend.TabStop{}, nil
 	}
 	var stops []frontend.TabStop
 	for _, part := range splitCSSList(v, ',') {
-		ts, err := parseTabStop(part, cur, root)
+		ts, err := parseTabStop(part, lengths)
 		if err != nil {
 			return nil, fmt.Errorf("-bag-tab-stops: %w", err)
 		}
@@ -40,7 +39,7 @@ func parseTabStops(v string, cur, root bag.ScaledPoint) ([]frontend.TabStop, err
 	return stops, nil
 }
 
-func parseTabStop(s string, cur, root bag.ScaledPoint) (frontend.TabStop, error) {
+func parseTabStop(s string, lengths lengthContext) (frontend.TabStop, error) {
 	var ts frontend.TabStop
 	var havePos, haveAlign, haveLeader bool
 	for _, tok := range splitCSSList(s, ' ') {
@@ -85,7 +84,11 @@ func parseTabStop(s string, cur, root bag.ScaledPoint) (frontend.TabStop, error)
 				if !isCSSLength(tok) {
 					return ts, fmt.Errorf("%q: invalid position %q", s, tok)
 				}
-				ts.Position = ParseRelativeSize(tok, cur, root)
+				pos, ok := lengths.length(tok)
+				if !ok {
+					return ts, fmt.Errorf("%q: invalid position %q", s, tok)
+				}
+				ts.Position = pos
 			}
 			havePos = true
 			continue
