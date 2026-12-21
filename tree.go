@@ -210,6 +210,14 @@ func (c *CSS) warnInvalidValue(property string, value tokenstream) {
 		_, valid = parseHyphenCharacter(text)
 	case "hyphenate-limit-chars":
 		_, valid = parseHyphenLimits(text)
+	case "text-transform":
+		var unsupported []string
+		_, unsupported, valid = parseTextTransform(text)
+		for _, word := range unsupported {
+			if c.warnOnce("text-transform " + word) {
+				bag.Logger.Warn("text-transform: "+word+" is not supported, ignoring it", "value", text)
+			}
+		}
 	}
 	if !valid && c.warnOnce(property+" "+text) {
 		bag.Logger.Warn(property+" value is not supported, ignoring it", "value", text)

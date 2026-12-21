@@ -22,6 +22,7 @@ import (
 	"github.com/boxesandglue/boxesandglue/frontend/math/mathml"
 	"github.com/boxesandglue/svgreader"
 	"golang.org/x/net/html"
+	"golang.org/x/text/language"
 )
 
 var (
@@ -652,6 +653,10 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			parseVariationSettings(v, ih.variationSettings)
 		case "list-style-type":
 			ih.ListStyleType = v
+		case "text-transform":
+			if tr, _, ok := parseTextTransform(v); ok {
+				ih.textTransform = tr
+			}
 		case "hanging-punctuation":
 			switch v {
 			case "allow-end":
@@ -1205,7 +1210,8 @@ type FormattingStyles struct {
 	italicCorrection   bool
 	synthesizeItalic   bool // font-synthesis-style: auto
 	smallCaps          bool
-	smallCapsNoSynth   bool // font-synthesis-small-caps: none, so the zero value is auto
+	smallCapsNoSynth   bool   // font-synthesis-small-caps: none, so the zero value is auto
+	textTransform      string // text-transform, see textTransformItems; inherited
 	indentRows         int
 	language           string     // BCP47 tag (e.g. "en", "ar", "de-DE")
 	langPattern        *lang.Lang // resolved hyphenator for {language, hyphens}; nil = use parent / doc default
@@ -1535,6 +1541,7 @@ func (is *FormattingStyles) Clone() *FormattingStyles {
 		italicCorrection:   is.italicCorrection,
 		synthesizeItalic:   is.synthesizeItalic,
 		smallCaps:          is.smallCaps,
+		textTransform:      is.textTransform,
 		smallCapsNoSynth:   is.smallCapsNoSynth,
 		Fontsize:           is.Fontsize,
 		fontstyle:          is.fontstyle,
@@ -2706,6 +2713,7 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 			if te == nil {
 				te = frontend.NewText()
 				cb.noteSource(te, itm.Node)
+				cb.words.reset()
 				styles = ss.PushStyles()
 				cb.setFragLines(te, styles.fragLines())
 				cb.setLineSnap(te, styles.lineSnap)
@@ -3068,10 +3076,23 @@ func dropElementSentinels(s frontend.TypesettingSettings) {
 func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, ss StylesStack, currentFontsize bag.ScaledPoint, defaultFontsize bag.ScaledPoint, df *frontend.Document, anchorPages map[string]int) error {
 	switch item.Typ {
 	case html.TextNode:
-		if cs := ss.CurrentStyle(); cs.smallCaps {
-			te.Items = append(te.Items, cb.smallCapsItems(df, cs, item.Data)...)
-		} else {
-			te.Items = append(te.Items, item.Data)
+		cs := ss.CurrentStyle()
+		// text-transform comes first, small capitals are set from its
+		// result (CSS Fonts 4 §6.4).
+		for _, itm := range textTransformItems(cs.textTransform, language.Make(cs.language), &cb.words, item.Data) {
+			switch t := itm.(type) {
+			case string:
+				if cs.smallCaps {
+					te.Items = append(te.Items, cb.smallCapsItems(df, cs, t)...)
+				} else {
+					te.Items = append(te.Items, t)
+				}
+			case *frontend.Text:
+				if cs.smallCaps {
+					t.Items = cb.smallCapsItems(df, cs, t.Items[0].(string))
+				}
+				te.Items = append(te.Items, t)
+			}
 		}
 	case html.ElementNode:
 		// The caller's node from InlineNode goes into the line as it is.
@@ -3569,6 +3590,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 			return nil
 		case "br":
 			te.Items = append(te.Items, node.NewHardBreak())
+			cb.words.reset()
 			return nil
 		}
 

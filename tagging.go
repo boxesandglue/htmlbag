@@ -346,6 +346,20 @@ func splitTextRuns(te *frontend.Text, format document.Format) []*document.Struct
 					}
 					continue
 				}
+				// A transformed text (textTransformItems) is part of the
+				// run with its source text, and its glyphs are the
+				// content of the run's Span.
+				if actual, ok := t.Settings[frontend.SettingActualText].(string); ok {
+					if run == nil {
+						run = newSE("Span", format)
+						run.ActualText = space.String()
+						space.Reset()
+						order = append(order, run)
+					}
+					run.ActualText += actual
+					t.Settings[frontend.SettingStructure] = run
+					continue
+				}
 				walk(t)
 			case *node.HList:
 				if se, ok := t.Attributes["_formula_se"].(*document.StructureElement); ok {

@@ -458,6 +458,9 @@ type CSSBuilder struct {
 	// entries from the first build stay valid and their indices are
 	// transferred onto the rebuilt nodes.
 	reflowRebuild bool
+	// words is the end of the inline text so far, for text-transform:
+	// capitalize, see wordState.
+	words wordState
 }
 
 // New creates an instance of the CSSBuilder.

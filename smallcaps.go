@@ -46,8 +46,8 @@ func (cb *CSSBuilder) faceHasSmcp(df *frontend.Document, sty *FormattingStyles) 
 // own through smcp when it has them, else synthesised, each lowercase letter
 // as its capital at a reduced size. The capitals follow the full, language
 // sensitive case mapping, so ß becomes SS and a Turkish i becomes İ.
-// The synthesised capitals are what PDF text extraction sees; an /ActualText
-// span in bag carrying the original string would fix that.
+// Synthesised capitals carry the original letters as SettingActualText, so
+// text extraction reads those.
 func (cb *CSSBuilder) smallCapsItems(df *frontend.Document, sty *FormattingStyles, s string) []any {
 	if cb.faceHasSmcp(df, sty) {
 		t := frontend.NewText()
@@ -77,19 +77,13 @@ func (cb *CSSBuilder) smallCapsItems(df *frontend.Document, sty *FormattingStyle
 	if len(pieces) == 1 && !pieces[0].small {
 		return []any{s}
 	}
-	// Each piece is a text of its own, and each string in a text gets the
-	// inline padding; only the outer edges keep it.
+	// Each piece is a text of its own.
 	out := make([]any, len(pieces))
 	for i, p := range pieces {
 		t := frontend.NewText()
-		if i > 0 {
-			t.Settings[frontend.SettingPaddingLeft] = bag.ScaledPoint(0)
-		}
-		if i < len(pieces)-1 {
-			t.Settings[frontend.SettingPaddingRight] = bag.ScaledPoint(0)
-		}
 		if p.small {
 			t.Settings[frontend.SettingSize] = small
+			t.Settings[frontend.SettingActualText] = p.s
 			p.s = upper.String(p.s)
 		}
 		t.Items = []any{p.s}

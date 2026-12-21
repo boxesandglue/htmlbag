@@ -1439,7 +1439,13 @@ func extractTextContent(te *frontend.Text) string {
 		case string:
 			b.WriteString(t)
 		case *frontend.Text:
-			b.WriteString(extractTextContent(t))
+			// A transformed text reads as its source, see
+			// textTransformItems.
+			if actual, ok := t.Settings[frontend.SettingActualText].(string); ok {
+				b.WriteString(actual)
+			} else {
+				b.WriteString(extractTextContent(t))
+			}
 		}
 	}
 	return b.String()
