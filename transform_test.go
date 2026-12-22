@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/boxesandglue/boxesandglue/backend/bag"
+	"github.com/boxesandglue/boxesandglue/backend/document"
 )
 
 func matrixNear(a, b [6]float64) bool {
@@ -167,5 +168,26 @@ func TestTransformOrigin(t *testing.T) {
 	lx, ly := halfTurnFixpoint(t, "transform-origin: left top;")
 	if math.Abs(cx-lx-50) > 0.01 || math.Abs(ly-cy-10) > 0.01 {
 		t.Errorf("center (%g, %g) is not 50pt right of and 10pt below the corner (%g, %g)", cx, cy, lx, ly)
+	}
+}
+
+// An inline SVG whose width is a percentage is sized once the width of its
+// paragraph is known. Its transform is then computed for that size, not for
+// the placeholder it starts as: the default origin is the center of the box.
+func TestTransformOfAPercentageSVG(t *testing.T) {
+	vl := buildHTML(t, floatBuilder(t), `<p><svg width="50%" viewBox="0 0 20 10" style="transform: rotate(90deg)"><rect width="20" height="10"/></svg></p>`)
+	svg := findSVGWrapperInVList(vl.List)
+	if svg == nil {
+		t.Fatal("no inline svg")
+	}
+	if svg.Width != bag.MustSP("100pt") {
+		t.Fatalf("width %s, want 100pt", svg.Width)
+	}
+	tr, ok := svg.Attributes[document.Transform].(document.BoxTransform)
+	if !ok {
+		t.Fatal("no transform")
+	}
+	if tr.OriginX != svg.Width/2 || tr.OriginY != (svg.Height+svg.Depth)/2 {
+		t.Errorf("origin %s, %s, want the center of %s × %s", tr.OriginX, tr.OriginY, svg.Width, svg.Height+svg.Depth)
 	}
 }

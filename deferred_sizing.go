@@ -100,6 +100,19 @@ func resolveDeferredSizing(items []any, containerWidth bag.ScaledPoint) {
 				v.Width = result.Width
 				v.Height = result.Height
 				v.Depth = result.Depth
+				// The attributes the result was given for its size, such
+				// as the transform (its origin and percentages refer to
+				// the border box) and the opacity, replace those the
+				// wrapper got for the placeholder.
+				for k, a := range result.Attributes {
+					if k == deferredFormatterKey {
+						continue
+					}
+					if v.Attributes == nil {
+						v.Attributes = node.H{}
+					}
+					v.Attributes[k] = a
+				}
 			}
 		case *frontend.Text:
 			resolveDeferredSizing(v.Items, containerWidth)
