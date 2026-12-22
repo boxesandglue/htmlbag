@@ -46,13 +46,15 @@ type HTMLValues struct {
 	Transparency float64
 	// traceBoxModel is -bag-trace: boxmodel on this element.
 	traceBoxModel bool
+	// transform is the transform of the box with its origin, nil for none.
+	transform *cssTransform
 }
 
 // boxed reports whether the element needs a box of its own around its
 // content: one that paints a border or a background, or that is painted as
-// one object with an opacity.
+// one object with an opacity or a transform.
 func (hv HTMLValues) boxed() bool {
-	return hv.hasBorder() || hv.BackgroundColor != nil || hv.Transparency > 0
+	return hv.hasBorder() || hv.BackgroundColor != nil || hv.Transparency > 0 || hv.transform != nil
 }
 
 // setOpacity marks vl, the box of the element, to be painted with its
@@ -107,6 +109,7 @@ func SettingsToValues(s frontend.TypesettingSettings) HTMLValues {
 	hv := HTMLValues{}
 	hv.traceBoxModel, _ = s[settingTraceBoxModel].(bool)
 	hv.Transparency, _ = s[settingTransparency].(float64)
+	hv.transform, _ = s[settingTransform].(*cssTransform)
 	if c, ok := s[frontend.SettingBackgroundColor]; ok {
 		hv.BackgroundColor = c.(*color.Color)
 	}
@@ -438,6 +441,7 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 
 	if lgWd == 0 && rgWd == 0 && tgWd == 0 && bgWd == 0 {
 		hv.setOpacity(vl)
+		hv.setTransform(vl)
 		return vl
 	}
 
@@ -586,6 +590,7 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 	vl = node.Vpack(head)
 	vl.Attributes = node.H{"origin": "vpack padding"}
 	hv.setOpacity(vl)
+	hv.setTransform(vl)
 
 	return vl
 }

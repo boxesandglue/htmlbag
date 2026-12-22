@@ -137,7 +137,7 @@ func (cb *CSSBuilder) formControlItem(item *HTMLItem, sty, parent *FormattingSty
 		empty.Hide = true
 		vl = node.Vpack(empty)
 		vl.Attributes = node.H{}
-		setDeferredFormatter(vl, withOpacity(align.formatter(fc.build), sty.transparency))
+		setDeferredFormatter(vl, withTransform(withOpacity(align.formatter(fc.build), sty.transparency), sty.elementTransform()))
 	} else {
 		var err error
 		if vl, err = fc.build(0); err != nil {
@@ -151,6 +151,9 @@ func (cb *CSSBuilder) formControlItem(item *HTMLItem, sty, parent *FormattingSty
 	vl.Attributes["origin"] = item.Data
 	vl.Attributes["attr"] = item.Attributes
 	setOpacityAttribute(vl.Attributes, sty.transparency)
+	if !fc.dims.needsContainerWidth() {
+		setTransformAttribute(vl.Attributes, sty.elementTransform(), vl.Width, vl.Height+vl.Depth)
+	}
 	if sty.floatSide != "" {
 		vl.Attributes[attrFloat] = sty.floatSide
 		vl.Attributes[attrFloatMargins] = sty.floatMargins()

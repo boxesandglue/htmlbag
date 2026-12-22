@@ -1569,6 +1569,7 @@ func settingsToHTMLValues(settings frontend.TypesettingSettings) HTMLValues {
 	hv := HTMLValues{}
 	hv.traceBoxModel, _ = settings[settingTraceBoxModel].(bool)
 	hv.Transparency, _ = settings[settingTransparency].(float64)
+	hv.transform, _ = settings[settingTransform].(*cssTransform)
 
 	if v, ok := settings[frontend.SettingBackgroundColor]; ok && v != nil {
 		hv.BackgroundColor = v.(*color.Color)

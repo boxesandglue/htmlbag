@@ -789,10 +789,10 @@ func hasSideMargin(t *frontend.Text) bool {
 }
 
 // hasBoxSetting reports whether settings has a private setting that only the
-// box of a block draws or makes room for: a height, an opacity or the box
-// model trace.
+// box of a block draws or makes room for: a height, an opacity, a transform
+// or the box model trace.
 func hasBoxSetting(settings frontend.TypesettingSettings) bool {
-	for _, k := range []frontend.SettingType{settingCSSHeight, settingTransparency, settingTraceBoxModel} {
+	for _, k := range []frontend.SettingType{settingCSSHeight, settingTransparency, settingTransform, settingTraceBoxModel} {
 		if _, ok := settings[k]; ok {
 			return true
 		}

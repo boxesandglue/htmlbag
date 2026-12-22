@@ -550,6 +550,12 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			if opacity, ok := parseOpacity(v); ok {
 				ih.transparency = 1 - opacity
 			}
+		case "transform":
+			ih.transform, _ = parseTransform(v, lengths)
+		case "transform-origin":
+			if origin, ok := parseTransformOrigin(v, lengths); ok {
+				ih.transformOrigin = &origin
+			}
 		case "border-right-width", "border-left-width", "border-top-width", "border-bottom-width":
 			size, ok := lengths.length(v)
 			if !ok {
@@ -1287,6 +1293,10 @@ type FormattingStyles struct {
 	traceBoxModel   bool    // -bag-trace: boxmodel (non-inherited)
 	transparency    float64 // 1 - opacity (non-inherited; 0 = opaque)
 	traceLineGrid   bool    // -bag-trace: linegrid (non-inherited)
+	// transform and transform-origin (non-inherited; nil = none, 50% 50%),
+	// see elementTransform.
+	transform       *cssTransform
+	transformOrigin *[2]boxLength
 	yoffset         bag.ScaledPoint
 	// relativeYOffset is the sum of the top/bottom offsets of the
 	// position: relative inline elements around the text. It moves the
@@ -1828,6 +1838,9 @@ func ApplySettings(settings frontend.TypesettingSettings, ih *FormattingStyles) 
 	}
 	if ih.transparency > 0 {
 		settings[settingTransparency] = ih.transparency
+	}
+	if t := ih.elementTransform(); t != nil {
+		settings[settingTransform] = t
 	}
 	if ih.traceBoxModel {
 		settings[settingTraceBoxModel] = true
@@ -3248,7 +3261,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 				return err
 			}
 			cs := ss.CurrentStyle()
-			family, current, transparency := cs.fontfamily, cs.color, cs.transparency
+			family, current, transparency, transform := cs.fontfamily, cs.color, cs.transparency, cs.elementTransform()
 			lengths := cs.lengths()
 			lengths.rem = defaultFontsize
 			dims := replacedElementDims(item, lengths)
@@ -3262,7 +3275,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 				// width is known.
 				placeholder := createSVGNode(df, svgDoc, nil, 0, dims.ht, svgTextRenderer(df, family), current)
 				vl = node.Vpack(placeholder)
-				setDeferredFormatter(vl, withOpacity(align.formatter(newInlineSVGFormatter(svgDoc, nil, dims, df, family, current)), transparency))
+				setDeferredFormatter(vl, withTransform(withOpacity(align.formatter(newInlineSVGFormatter(svgDoc, nil, dims, df, family, current)), transparency), transform))
 			} else {
 				// Unparseable sizes are dropped: the SVG falls back to
 				// its natural size rather than stopping the render.
@@ -3275,6 +3288,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 			}
 			vl.Attributes["origin"] = "inline-svg"
 			setOpacityAttribute(vl.Attributes, transparency)
+			setTransformAttribute(vl.Attributes, transform, vl.Width, vl.Height+vl.Depth)
 			stampInlineID(vl, item)
 			if alt, ok := item.Attributes["alt"]; ok {
 				vl.Attributes["alt"] = alt
@@ -3405,7 +3419,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 						vl.Attributes["alt"] = alt
 					}
 					setOpacityAttribute(vl.Attributes, cs.transparency)
-					setDeferredFormatter(vl, withOpacity(align.formatter(newInlineSVGFormatter(svgDoc, crop, imgDims, df, nil, nil)), cs.transparency))
+					setDeferredFormatter(vl, withTransform(withOpacity(align.formatter(newInlineSVGFormatter(svgDoc, crop, imgDims, df, nil, nil)), cs.transparency), cs.elementTransform()))
 					if cs.floatSide != "" {
 						vl.Attributes[attrFloat] = cs.floatSide
 						vl.Attributes[attrFloatMargins] = cs.floatMargins()
@@ -3435,6 +3449,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 						svgVL.Attributes["alt"] = alt
 					}
 					setOpacityAttribute(svgVL.Attributes, cs.transparency)
+					setTransformAttribute(svgVL.Attributes, cs.elementTransform(), svgVL.Width, svgVL.Height+svgVL.Depth)
 					if cs.floatSide != "" {
 						svgVL.Attributes[attrFloat] = cs.floatSide
 						svgVL.Attributes[attrFloatMargins] = cs.floatMargins()
@@ -3482,7 +3497,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 					if alt, ok := item.Attributes["alt"]; ok {
 						vl.Attributes["alt"] = alt
 					}
-					setDeferredFormatter(vl, align.formatter(newRasterImageFormatter(imgNode, intrinsicWd, intrinsicHt, imgDims)))
+					setDeferredFormatter(vl, withTransform(align.formatter(newRasterImageFormatter(imgNode, intrinsicWd, intrinsicHt, imgDims)), cs.elementTransform()))
 					if cs.floatSide != "" {
 						vl.Attributes[attrFloat] = cs.floatSide
 						vl.Attributes[attrFloatMargins] = cs.floatMargins()
@@ -3512,6 +3527,7 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 					imgNode.Width = maxWd
 				}
 				align.apply(&imgNode.Height, &imgNode.Depth)
+				setTransformAttribute(imgNode.Attributes, cs.elementTransform(), imgNode.Width, imgNode.Height+imgNode.Depth)
 				if cs.floatSide != "" {
 					if imgNode.Attributes == nil {
 						imgNode.Attributes = node.H{}
