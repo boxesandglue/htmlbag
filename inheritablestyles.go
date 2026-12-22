@@ -2334,7 +2334,12 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 		cb.notePlaceholder(vlid)
 		newte.Settings[frontend.SettingPrerenderedVListID] = vlid
 	}
-	switch item.Data {
+	// An <li> with display: inline-block is no list item and has no marker.
+	tag := item.Data
+	if tag == "li" && isInlineBlock(item) {
+		tag = ""
+	}
+	switch tag {
 	case "html":
 		if fs, ok := item.Styles["font-size"]; ok {
 			rfs := ParseRelativeSize(fs.String(), 0, 0)
@@ -2685,7 +2690,7 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 	// first inline run of the element (sharing its line box) or becomes
 	// an anonymous run when the first flow child is block-level.
 	var beforeRun *frontend.Text
-	if !generatedContentExempt(item.Data) {
+	if !generatedContentExempt(tag) {
 		if beforeContent, ok := item.Styles["before::content"]; ok && !beforeContent.isEmpty() {
 			beforeRun = frontend.NewText()
 			cb.applySettings(beforeRun.Settings, blockStyles)
@@ -2873,7 +2878,7 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 	// forms an anonymous final run. A ::before still pending here means
 	// the element had no children at all — both pseudos then share one
 	// run so they render on a single line.
-	if !generatedContentExempt(item.Data) {
+	if !generatedContentExempt(tag) {
 		if afterContent, ok := item.Styles["after::content"]; ok && !afterContent.isEmpty() {
 			run := te
 			if run == nil {
@@ -3118,6 +3123,42 @@ func collectHorizontalNodes(cb *CSSBuilder, te *frontend.Text, item *HTMLItem, s
 		// before anchor collection: a hidden element must not become
 		// a target-counter anchor either.
 		if item.Styles.Get("display") == "none" {
+			return nil
+		}
+		// An inline-block is a block, Output makes it with its id, its
+		// pseudo elements and its box, and it sits in the line as one box
+		// (see formatInlineBlock). Its side margins are boxes beside it, a
+		// link covers its border box.
+		if isInlineBlock(item) {
+			parentStyle := ss.CurrentStyle()
+			own := ss.PushStyles()
+			err := StylesToStyles(own, item.Styles, df, currentFontsize)
+			ss.PopStyles()
+			if err != nil {
+				return err
+			}
+			align := cb.newReplacedAlign(item, own, parentStyle)
+			blk, err := Output(cb, item, ss, df, anchorPages)
+			if err != nil {
+				return err
+			}
+			ml, mr := inlineBlockMargins(blk)
+			if m := inlineBlockMargin(ml); m != nil {
+				te.Items = append(te.Items, m)
+			}
+			vl := cb.newInlineBlock(blk, align)
+			if hl, ok := hyperlinkOf(item); ok {
+				link := frontend.NewText()
+				link.Settings[frontend.SettingHyperlink] = hl
+				link.Items = append(link.Items, vl)
+				te.Items = append(te.Items, link)
+			} else {
+				te.Items = append(te.Items, vl)
+			}
+			if m := inlineBlockMargin(mr); m != nil {
+				te.Items = append(te.Items, m)
+			}
+			cb.words.reset()
 			return nil
 		}
 		childSettings := make(frontend.TypesettingSettings, 8)

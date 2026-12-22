@@ -109,7 +109,8 @@ func turnedCMs(out string) []string {
 }
 
 // A transform applies to blocks, also without a border or background, to
-// tables, images and inline SVG. An inline element is not transformable.
+// tables, images, inline SVG and inline-blocks. An inline element is not
+// transformable.
 func TestTransformElements(t *testing.T) {
 	for _, tc := range []struct {
 		name, html string
@@ -120,6 +121,7 @@ func TestTransformElements(t *testing.T) {
 		{"table", `<table style="transform: rotate(90deg)"><tr><td>A</td></tr></table>`, 1},
 		{"inline svg", `<p>a <svg width="20" height="10" style="transform: rotate(90deg)"><rect width="20" height="10"/></svg> b</p>`, 1},
 		{"span", `<p>a <span style="transform: rotate(90deg)">b</span> c</p>`, 0},
+		{"inline-block", `<p>a <span style="display: inline-block; transform: rotate(90deg)">b</span> c</p>`, 1},
 		{"identity", `<div style="transform: rotate(0deg)">Text</div>`, 0},
 		{"not inherited", `<div style="transform: rotate(90deg)"><p>a</p><p>b</p></div>`, 1},
 	} {

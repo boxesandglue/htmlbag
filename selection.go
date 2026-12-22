@@ -271,7 +271,7 @@ func (c *CSS) getHTMLItem(thisNode *html.Node, direction Mode, firstItem *HTMLIt
 			// honoured; `display: none` is consumed downstream via
 			// FormattingStyles.Hide, flow-root is a block that keeps
 			// clear of floats (settingFlowRoot), and exotic values
-			// (flex, grid, inline-block, ...) keep the tag default.
+			// (flex, grid, ...) keep the tag default.
 			switch itm.Styles.Get("display") {
 			case "block", "flow-root":
 				newDir = ModeVertical
@@ -279,6 +279,15 @@ func (c *CSS) getHTMLItem(thisNode *html.Node, direction Mode, firstItem *HTMLIt
 			case "inline":
 				newDir = ModeHorizontal
 				itm.Dir = ModeHorizontal
+			}
+			// An inline-block is in the line, and its content is a block:
+			// its children are read as at the start of a block, where
+			// leading white space goes.
+			childDir := newDir
+			if isInlineBlock(itm) {
+				newDir = ModeHorizontal
+				itm.Dir = ModeHorizontal
+				childDir = ModeVertical
 			}
 			// Inline <svg> and <math> are opaque leaves for the HTML
 			// pipeline: their children (rect/path/g for SVG, mi/mn/mo
@@ -330,7 +339,7 @@ func (c *CSS) getHTMLItem(thisNode *html.Node, direction Mode, firstItem *HTMLIt
 					// children. Promote them back to the parent level.
 					c.getHTMLItem(thisNode.FirstChild, direction, firstItem, inheritedText{ws, tabs})
 				} else {
-					c.getHTMLItem(thisNode.FirstChild, newDir, itm, inheritedText{ws, tabs})
+					c.getHTMLItem(thisNode.FirstChild, childDir, itm, inheritedText{ws, tabs})
 				}
 			}
 		case html.DocumentNode:

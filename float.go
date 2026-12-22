@@ -666,7 +666,13 @@ func (cb *CSSBuilder) floatFitWidth(te *frontend.Text, wd bag.ScaledPoint) (bag.
 	if wd <= 0 {
 		return 0, false
 	}
-	measure := 2 * wd
+	return cb.fitWidth(te, 2*wd)
+}
+
+// fitWidth sets te at width measure and returns the widest room a line asks
+// for, see floatFitWidth. At a measure narrower than the content this is the
+// min-content width, the widest piece a line cannot be broken in.
+func (cb *CSSBuilder) fitWidth(te *frontend.Text, measure bag.ScaledPoint) (bag.ScaledPoint, bool) {
 	savedRebuild, savedTagging := cb.reflowRebuild, cb.enableTagging
 	cb.reflowRebuild, cb.enableTagging = true, false
 	vl, err := cb.CreateVlist(te, measure)

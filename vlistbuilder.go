@@ -1446,6 +1446,11 @@ func extractTextContent(te *frontend.Text) string {
 			} else {
 				b.WriteString(extractTextContent(t))
 			}
+		case *node.VList:
+			// The text of an inline-block is in the line.
+			if blk, ok := inlineBlockText(t); ok {
+				b.WriteString(extractTextContent(blk))
+			}
 		}
 	}
 	return b.String()

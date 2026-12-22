@@ -113,7 +113,7 @@ func formatValue(toks tokenstream) (string, tokenstream) {
 // displayValues are the values of display the layout acts on. The table parts
 // and list items of the default stylesheet follow from the HTML tags instead.
 var displayValues = map[string]bool{
-	"block": true, "inline": true, "flow-root": true, "none": true,
+	"block": true, "inline": true, "inline-block": true, "flow-root": true, "none": true,
 	"inherit": true, "initial": true, "unset": true, "revert": true,
 }
 
