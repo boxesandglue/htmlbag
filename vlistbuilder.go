@@ -626,6 +626,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 					vl.Attributes["pageBreakInside"] = pbi
 				}
 
+				cb.placeTableDest(t, vl)
 				cb.stampLineSnap(vl, t)
 
 				vls.List = node.InsertAfter(vls.List, node.Tail(vls.List), vl)
@@ -1709,6 +1710,48 @@ func (cb *CSSBuilder) placeholderBox(te *frontend.Text, vlid string) *node.VList
 		box.List = node.InsertBefore(box.List, box.List, d)
 	}
 	return box
+}
+
+// placeTableDest puts the named destination of a table with an id into vl, the
+// box built for t. buildTable sets the table's cells, not the table, so no
+// destination of the id reaches the page otherwise, and a link to the table
+// leads nowhere. A table with a caption has it at the top of its first
+// caption, which htmlbag sets above the table, so that a link to "Table 1"
+// shows the caption. One without has it at the start of its first row: the
+// rows are the children of the table's list, a destination among them would
+// count as a row.
+func (cb *CSSBuilder) placeTableDest(t *frontend.Text, vl *node.VList) {
+	if table := cb.captionTables[t]; table != nil {
+		if cb.firstCaptions[table] == t {
+			if d := destNode(table); d != nil {
+				vl.List = node.InsertBefore(vl.List, vl.List, d)
+			}
+		}
+		return
+	}
+	if dbg, _ := t.Settings[frontend.SettingDebug].(string); dbg != "table" {
+		return
+	}
+	if _, captioned := cb.firstCaptions[t]; captioned {
+		return
+	}
+	d := destNode(t)
+	if d == nil {
+		return
+	}
+	tbl := vl
+	if !isTable(tbl) {
+		// A table with its own border or background is the only child of
+		// the box that paints them.
+		inner, _ := vl.Attributes["_splittableInner"].([]node.Node)
+		if len(inner) != 1 || !isTable(inner[0]) {
+			return
+		}
+		tbl = inner[0].(*node.VList)
+	}
+	if row, ok := tbl.List.(*node.HList); ok {
+		row.List = node.InsertBefore(row.List, row.List, d)
+	}
 }
 
 // destNode is the named destination of an element with an id, for a box that

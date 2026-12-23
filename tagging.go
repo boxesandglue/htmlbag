@@ -539,4 +539,10 @@ func (cb *CSSBuilder) noteCaption(caption, table *frontend.Text) {
 		cb.pendingCaptions = map[*frontend.Text][]*document.StructureElement{}
 	}
 	cb.captionTables[caption] = table
+	if cb.firstCaptions == nil {
+		cb.firstCaptions = map[*frontend.Text]*frontend.Text{}
+	}
+	if _, ok := cb.firstCaptions[table]; !ok {
+		cb.firstCaptions[table] = caption
+	}
 }

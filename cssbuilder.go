@@ -206,6 +206,9 @@ type CSSBuilder struct {
 	// the table is built.
 	captionTables   map[*frontend.Text]*frontend.Text
 	pendingCaptions map[*frontend.Text][]*document.StructureElement
+	// firstCaptions maps the Text of a table to its first caption, which
+	// carries the destination of the table's id.
+	firstCaptions map[*frontend.Text]*frontend.Text
 	// cellFigures are the Figures of the images in a table cell, which
 	// tagTable links below the cell's element.
 	cellFigures map[*frontend.TableCell][]*document.StructureElement
