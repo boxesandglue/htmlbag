@@ -10,7 +10,8 @@ import (
 // or counter() commonly uses. Unknown names render as decimal, which is what
 // the specification prescribes for a counter style it does not know. The
 // symbolic styles (disc, circle, square) ignore n; "none" is the empty
-// string.
+// string. square is the filled U+25AA, not the U+25FE of the specification:
+// it looks the same and far more fonts have it.
 func formatCounterStyle(n int, style string) string {
 	switch strings.ToLower(strings.TrimSpace(style)) {
 	case "none":
@@ -20,7 +21,7 @@ func formatCounterStyle(n int, style string) string {
 	case "circle":
 		return "◦"
 	case "square":
-		return "□"
+		return "▪"
 	case "decimal-leading-zero":
 		if n >= 0 && n < 10 {
 			return "0" + strconv.Itoa(n)

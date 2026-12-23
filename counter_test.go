@@ -188,6 +188,8 @@ func TestFormatCounterStyle(t *testing.T) {
 		{4000, "upper-roman", "4000"},
 		{3, "lower-greek", "γ"},
 		{5, "disc", "•"},
+		{5, "circle", "◦"},
+		{5, "square", "▪"}, // filled, not □
 		{5, "none", ""},
 		{5, "no-such-style", "5"},
 	}
