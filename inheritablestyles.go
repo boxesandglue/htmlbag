@@ -512,6 +512,15 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f >= 0 {
 				ih.linebreakTolerance = &f
 			}
+		case "-bag-ragged-stretch":
+			// boxesandglue-specific: finite stretch of the glue that fills
+			// a ragged line (ragged2e), so a ragged paragraph hyphenates.
+			// none and 0 keep infinite stretch.
+			if v = strings.TrimSpace(v); v == "none" {
+				ih.raggedStretch = 0
+			} else {
+				setLength(&ih.raggedStretch, v)
+			}
 		case "-bag-line-breaker":
 			// boxesandglue-specific: how a paragraph chooses its breaks.
 			// auto keeps Knuth-Plass; any other name selects a breaker
@@ -1199,18 +1208,19 @@ type FormattingStyles struct {
 	Halign             frontend.HorizontalAlignment
 	halignLast         frontend.HorizontalAlignment // text-align-last
 	hangingPunctuation frontend.HangingPunctuation
-	direction          string        // CSS direction: "" (no explicit value, defaults to LTR unless overridden by unicode-bidi), "ltr", "rtl"
-	directionDeclared  bool          // the element itself declares direction, so its dir= attribute does not apply; NOT inherited (Clone drops it)
-	unicodeBidi        string        // CSS unicode-bidi (Writing Modes 3 §2.2) the element itself declares, "" for none; NOT inherited (Clone drops it), as in CSS
-	hyphens            string        // CSS hyphens: "" (auto), "auto", "manual", "none"
-	lineSnap           bool          // line-snap: baseline
-	hyphenCharacter    *string       // hyphenate-character, nil for auto
-	hyphenLimits       *hyphenLimits // CSS hyphenate-limit-chars, nil for auto
-	hyphenPenalty      *int          // -bag-linebreak-hyphen-penalty (nil = inherit/default)
-	linebreakTolerance *float64      // -bag-linebreak-tolerance (nil = inherit/default)
-	leadingModel       string        // -bag-leading-model: "half" or "trailing" ("" = inherit/default)
-	lineModel          string        // -bag-leading-model naming a registered line model
-	breaker            string        // -bag-line-breaker naming a registered breaker
+	direction          string          // CSS direction: "" (no explicit value, defaults to LTR unless overridden by unicode-bidi), "ltr", "rtl"
+	directionDeclared  bool            // the element itself declares direction, so its dir= attribute does not apply; NOT inherited (Clone drops it)
+	unicodeBidi        string          // CSS unicode-bidi (Writing Modes 3 §2.2) the element itself declares, "" for none; NOT inherited (Clone drops it), as in CSS
+	hyphens            string          // CSS hyphens: "" (auto), "auto", "manual", "none"
+	lineSnap           bool            // line-snap: baseline
+	hyphenCharacter    *string         // hyphenate-character, nil for auto
+	hyphenLimits       *hyphenLimits   // CSS hyphenate-limit-chars, nil for auto
+	hyphenPenalty      *int            // -bag-linebreak-hyphen-penalty (nil = inherit/default)
+	linebreakTolerance *float64        // -bag-linebreak-tolerance (nil = inherit/default)
+	raggedStretch      bag.ScaledPoint // -bag-ragged-stretch, 0 for infinite stretch
+	leadingModel       string          // -bag-leading-model: "half" or "trailing" ("" = inherit/default)
+	lineModel          string          // -bag-leading-model naming a registered line model
+	breaker            string          // -bag-line-breaker naming a registered breaker
 	indent             bag.ScaledPoint
 	initialLetterLines int
 	italicCorrection   bool
@@ -1564,6 +1574,7 @@ func (is *FormattingStyles) Clone() *FormattingStyles {
 		hyphenLimits:       is.hyphenLimits,
 		hyphenPenalty:      is.hyphenPenalty,
 		linebreakTolerance: is.linebreakTolerance,
+		raggedStretch:      is.raggedStretch,
 		leadingModel:       is.leadingModel,
 		lineModel:          is.lineModel,
 		breaker:            is.breaker,
@@ -1900,6 +1911,9 @@ func ApplySettings(settings frontend.TypesettingSettings, ih *FormattingStyles) 
 	}
 	if ih.linebreakTolerance != nil {
 		settings[frontend.SettingLinebreakTolerance] = *ih.linebreakTolerance
+	}
+	if ih.raggedStretch > 0 {
+		settings[frontend.SettingRaggedStretch] = ih.raggedStretch
 	}
 }
 

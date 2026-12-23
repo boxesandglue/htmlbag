@@ -723,12 +723,13 @@ func lineFitWidth(n node.Node, measure bag.ScaledPoint) (bag.ScaledPoint, bool) 
 	return fit, true
 }
 
-// lineNaturalWidth is the width of a line's content, without the glue of
-// infinite stretch that aligns it (left, right or centered).
+// lineNaturalWidth is the width of a line's content, without the glue that
+// aligns it (left, right or centered): glue of infinite stretch, and the
+// edge glue of a ragged line with finite stretch (frontend.SettingRaggedStretch).
 func lineNaturalWidth(hl *node.HList) bag.ScaledPoint {
 	var wd bag.ScaledPoint
 	for e := hl.List; e != nil; e = e.Next() {
-		if g, ok := e.(*node.Glue); ok && g.StretchOrder > 0 {
+		if g, ok := e.(*node.Glue); ok && (g.StretchOrder > 0 || g.Subtype == node.GlueLineStart || g.Subtype == node.GlueLineEnd) {
 			continue
 		}
 		w, _, _ := node.Dimensions(e, e, node.Horizontal)
