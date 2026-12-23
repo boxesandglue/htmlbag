@@ -515,11 +515,18 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 		case "-bag-ragged-stretch":
 			// boxesandglue-specific: finite stretch of the glue that fills
 			// a ragged line (ragged2e), so a ragged paragraph hyphenates.
-			// none and 0 keep infinite stretch.
-			if v = strings.TrimSpace(v); v == "none" {
-				ih.raggedStretch = 0
-			} else {
-				setLength(&ih.raggedStretch, v)
+			// none and 0 keep infinite stretch, auto (and undeclared) is
+			// the default of effectiveRaggedStretch.
+			switch v = strings.TrimSpace(v); v {
+			case "auto":
+				ih.raggedStretch = nil
+			case "none":
+				var none bag.ScaledPoint
+				ih.raggedStretch = &none
+			default:
+				if l, ok := lengths.length(v); ok && l >= 0 {
+					ih.raggedStretch = &l
+				}
 			}
 		case "-bag-line-breaker":
 			// boxesandglue-specific: how a paragraph chooses its breaks.
@@ -1208,19 +1215,19 @@ type FormattingStyles struct {
 	Halign             frontend.HorizontalAlignment
 	halignLast         frontend.HorizontalAlignment // text-align-last
 	hangingPunctuation frontend.HangingPunctuation
-	direction          string          // CSS direction: "" (no explicit value, defaults to LTR unless overridden by unicode-bidi), "ltr", "rtl"
-	directionDeclared  bool            // the element itself declares direction, so its dir= attribute does not apply; NOT inherited (Clone drops it)
-	unicodeBidi        string          // CSS unicode-bidi (Writing Modes 3 §2.2) the element itself declares, "" for none; NOT inherited (Clone drops it), as in CSS
-	hyphens            string          // CSS hyphens: "" (auto), "auto", "manual", "none"
-	lineSnap           bool            // line-snap: baseline
-	hyphenCharacter    *string         // hyphenate-character, nil for auto
-	hyphenLimits       *hyphenLimits   // CSS hyphenate-limit-chars, nil for auto
-	hyphenPenalty      *int            // -bag-linebreak-hyphen-penalty (nil = inherit/default)
-	linebreakTolerance *float64        // -bag-linebreak-tolerance (nil = inherit/default)
-	raggedStretch      bag.ScaledPoint // -bag-ragged-stretch, 0 for infinite stretch
-	leadingModel       string          // -bag-leading-model: "half" or "trailing" ("" = inherit/default)
-	lineModel          string          // -bag-leading-model naming a registered line model
-	breaker            string          // -bag-line-breaker naming a registered breaker
+	direction          string           // CSS direction: "" (no explicit value, defaults to LTR unless overridden by unicode-bidi), "ltr", "rtl"
+	directionDeclared  bool             // the element itself declares direction, so its dir= attribute does not apply; NOT inherited (Clone drops it)
+	unicodeBidi        string           // CSS unicode-bidi (Writing Modes 3 §2.2) the element itself declares, "" for none; NOT inherited (Clone drops it), as in CSS
+	hyphens            string           // CSS hyphens: "" (auto), "auto", "manual", "none"
+	lineSnap           bool             // line-snap: baseline
+	hyphenCharacter    *string          // hyphenate-character, nil for auto
+	hyphenLimits       *hyphenLimits    // CSS hyphenate-limit-chars, nil for auto
+	hyphenPenalty      *int             // -bag-linebreak-hyphen-penalty (nil = inherit/default)
+	linebreakTolerance *float64         // -bag-linebreak-tolerance (nil = inherit/default)
+	raggedStretch      *bag.ScaledPoint // -bag-ragged-stretch, 0 for infinite stretch (none), nil for the default
+	leadingModel       string           // -bag-leading-model: "half" or "trailing" ("" = inherit/default)
+	lineModel          string           // -bag-leading-model naming a registered line model
+	breaker            string           // -bag-line-breaker naming a registered breaker
 	indent             bag.ScaledPoint
 	initialLetterLines int
 	italicCorrection   bool
@@ -1903,8 +1910,15 @@ func ApplySettings(settings frontend.TypesettingSettings, ih *FormattingStyles) 
 	case "plaintext":
 		settings[frontend.SettingUnicodeBidi] = frontend.UnicodeBidiPlaintext
 	}
+	ragged := ih.effectiveRaggedStretch()
+	if ih.Halign == frontend.HAlignJustified || ih.halignLast == frontend.HAlignJustified {
+		// The frontend ignores the ragged stretch then.
+		ragged = 0
+	}
 	if ih.hyphenPenalty != nil {
 		settings[frontend.SettingHyphenPenalty] = *ih.hyphenPenalty
+	} else if ragged > 0 {
+		settings[frontend.SettingHyphenPenalty] = raggedHyphenPenalty
 	}
 	if ih.leadingModel != "" {
 		settings[frontend.SettingHalfLeading] = ih.leadingModel == "half"
@@ -1912,9 +1926,38 @@ func ApplySettings(settings frontend.TypesettingSettings, ih *FormattingStyles) 
 	if ih.linebreakTolerance != nil {
 		settings[frontend.SettingLinebreakTolerance] = *ih.linebreakTolerance
 	}
-	if ih.raggedStretch > 0 {
-		settings[frontend.SettingRaggedStretch] = ih.raggedStretch
+	if ragged > 0 {
+		settings[frontend.SettingRaggedStretch] = ragged
 	}
+}
+
+// defaultRaggedStretch is the stretch of a ragged line's edge, in em of the
+// paragraph's font, when -bag-ragged-stretch is not declared: 2em, as
+// \RaggedRightRightskip of LaTeX's ragged2e.
+const defaultRaggedStretch = 2.0
+
+// raggedHyphenPenalty is the hyphen penalty of ragged text with finite edge
+// stretch when -bag-linebreak-hyphen-penalty is not declared. The edge glue
+// stretches only by its own 2em or so, so a line with 1em of room is already
+// about as costly as a hyphen at TeX's 50: such text would hyphenate in
+// almost every paragraph. At 500 it hyphenates where a line would otherwise
+// leave a hole.
+const raggedHyphenPenalty = 500
+
+// effectiveRaggedStretch is the finite stretch of the edge glue of a ragged
+// line, 0 for infinite stretch. A declared -bag-ragged-stretch wins. Without
+// one, text that may be hyphenated (hyphens other than none, soft hyphens
+// included) gets defaultRaggedStretch of its own font size, so a ragged
+// paragraph evens out its edge and uses its hyphenation points. Justified
+// text ignores the value.
+func (ih *FormattingStyles) effectiveRaggedStretch() bag.ScaledPoint {
+	if ih.raggedStretch != nil {
+		return *ih.raggedStretch
+	}
+	if ih.hyphens == "none" {
+		return 0
+	}
+	return bag.MultiplyFloat(ih.Fontsize, defaultRaggedStretch)
 }
 
 // builtinBreaker reports whether name is a -bag-line-breaker value htmlbag

@@ -43,11 +43,12 @@ func TestLinebreakSettingsZeroInCSS(t *testing.T) {
 		})
 	}
 	t.Run("unset", func(t *testing.T) {
-		_, te := hscaleText(t, ``, "text")
+		// Justified, so the hyphen penalty of ragged text does not apply.
+		_, te := hscaleText(t, `p { text-align: justify }`, "text")
 		if _, ok := lastSetting(te, frontend.SettingLinebreakTolerance); ok {
 			t.Error("tolerance set without CSS")
 		}
-		if _, ok := lastSetting(te, frontend.SettingHyphenPenalty); ok {
+		if _, ok := holderOf(te, "text").Settings[frontend.SettingHyphenPenalty]; ok {
 			t.Error("hyphen penalty set without CSS")
 		}
 	})
