@@ -3150,7 +3150,32 @@ func (cb *CSSBuilder) liftCaptions(te *frontend.Text) (above, below []any) {
 	if len(above)+len(below) > 0 {
 		te.Items = rest
 	}
+	// The table and its captions stand in one box (CSS 2.1 §17.4): the
+	// margins of the table and its forced breaks belong outside the
+	// captions, a margin-top above the first caption above, a margin-bottom
+	// below the last caption below. A caption's own margin collapses with
+	// the table's there.
+	if len(above) > 0 {
+		moveOutward(te, above[0].(*frontend.Text), frontend.SettingMarginTop, frontend.SettingPageBreakBefore)
+	}
+	if len(below) > 0 {
+		moveOutward(te, below[len(below)-1].(*frontend.Text), frontend.SettingMarginBottom, frontend.SettingPageBreakAfter)
+	}
 	return above, below
+}
+
+// moveOutward moves the margin and the break-before or break-after of the
+// table te to its outermost caption c on that side.
+func moveOutward(te, c *frontend.Text, margin, brk frontend.SettingType) {
+	if m, ok := te.Settings[margin].(bag.ScaledPoint); ok {
+		own, _ := c.Settings[margin].(bag.ScaledPoint)
+		c.Settings[margin] = max(own, m)
+		delete(te.Settings, margin)
+	}
+	if b, ok := te.Settings[brk]; ok {
+		c.Settings[brk] = b
+		delete(te.Settings, brk)
+	}
 }
 
 // hyperlinkOf returns the link of an <a> element: its href, or the target

@@ -3,6 +3,8 @@ package htmlbag
 import (
 	"strings"
 	"testing"
+
+	"github.com/boxesandglue/boxesandglue/backend/bag"
 )
 
 // A <caption> is set as a block above its table; it was dropped before.
@@ -54,5 +56,43 @@ func TestTableCaptionBottomStructure(t *testing.T) {
 	}
 	if got := roles(root.Children()[0]); len(got) < 2 || got[len(got)-1] != "Caption" || got[0] == "Caption" {
 		t.Errorf("table children %v, want Caption last", got)
+	}
+}
+
+// The margins of a table and its forced breaks belong outside its captions,
+// which stand in one box with it (CSS 2.1 §17.4).
+func TestTableCaptionInsideTheMargins(t *testing.T) {
+	css := `@page { size: a6; margin: 1cm } p { margin: 0 } table { margin: 30pt 0 } caption { margin: 0 }`
+	y := func(texts []placedText, s string) bag.ScaledPoint {
+		for _, pt := range texts {
+			if pt.text == s {
+				return pt.y
+			}
+		}
+		t.Fatalf("%s not on the page", s)
+		return 0
+	}
+	for _, side := range []string{"top", "bottom"} {
+		html := `<html><body><p>Before</p><table style="caption-side: ` + side + `"><caption>Thecaption</caption><tr><td>Cell</td></tr></table><p>After</p></body></html>`
+		pages, _ := renderHTMLPagesCB(t, css, html)
+		texts := pageTexts(pages[0])
+		first, last := "Thecaption", "Cell"
+		if side == "bottom" {
+			first, last = last, first
+		}
+		if gap := y(texts, first) - y(texts, last); gap >= bag.MustSP("30pt") {
+			t.Errorf("caption-side: %s: %s between table and caption, want no table margin there", side, gap)
+		}
+		if gap := y(texts, "Before") - y(texts, first); gap < bag.MustSP("30pt") {
+			t.Errorf("caption-side: %s: %s above, want the margin-top", side, gap)
+		}
+		if gap := y(texts, last) - y(texts, "After"); gap < bag.MustSP("30pt") {
+			t.Errorf("caption-side: %s: %s below, want the margin-bottom", side, gap)
+		}
+	}
+	html := `<html><body><p>Before</p><table style="break-before: page"><caption>Thecaption</caption><tr><td>Cell</td></tr></table></body></html>`
+	pages, _ := renderHTMLPagesCB(t, css, html)
+	if caption, cell := pageOf(pages, "Thecaption"), pageOf(pages, "Cell"); caption != 2 || cell != 2 {
+		t.Errorf("caption on page %d, table on page %d, want both on page 2", caption, cell)
 	}
 }
