@@ -40,13 +40,62 @@ func pushWithCounters(ss *StylesStack, resets, increments map[string]int) {
 }
 
 // TestApplyCounters_ResetCreatesInScope checks that counter-reset on an
-// element creates the counter in THAT element's scope; siblings reset
-// independently.
+// element creates a counter that the element itself sees.
 func TestApplyCounters_ResetCreatesInScope(t *testing.T) {
 	ss := &StylesStack{}
 	pushWithCounters(ss, map[string]int{"sec": 0}, nil) // <ol counter-reset: sec>
 	if got := ss.CounterValue("sec"); got != 0 {
 		t.Errorf("after reset: CounterValue(sec) = %d; want 0", got)
+	}
+}
+
+// TestApplyCounters_ResetReachesFollowingSiblings is htmlbag#137: the
+// scope of a counter-reset includes the following siblings, so
+// h1 { counter-reset: h2 } restarts the h2 numbering for the h2 elements
+// after it, and a reset on a later sibling replaces the counter instead of
+// nesting a second one.
+func TestApplyCounters_ResetReachesFollowingSiblings(t *testing.T) {
+	ss := &StylesStack{}
+	pushWithCounters(ss, nil, nil) // <body>
+	h2 := map[string]int{"h2": 1}
+	pushWithCounters(ss, map[string]int{"h2": 0}, nil) // first <h1>
+	ss.PopStyles()
+	pushWithCounters(ss, nil, h2) // <h2>
+	ss.PopStyles()
+	pushWithCounters(ss, nil, h2) // <h2>
+	if got := ss.CounterValue("h2"); got != 2 {
+		t.Errorf("second h2: CounterValue(h2) = %d; want 2", got)
+	}
+	ss.PopStyles()
+	pushWithCounters(ss, map[string]int{"h2": 0}, nil) // second <h1>
+	ss.PopStyles()
+	pushWithCounters(ss, nil, h2) // <h2>
+	if got := ss.CounterValues("h2"); !reflect.DeepEqual(got, []int{1}) {
+		t.Errorf("h2 after the second h1: CounterValues(h2) = %v; want [1]", got)
+	}
+}
+
+// TestCounterResetSiblingScopeRendered renders the numbered headings of
+// htmlbag#137 and checks the numbers that reach the page.
+func TestCounterResetSiblingScopeRendered(t *testing.T) {
+	css := `body { counter-reset: h1; }
+h1 { counter-increment: h1; counter-reset: h2; }
+h2 { counter-increment: h2; }
+h1::before { content: counter(h1) ". "; }
+h2::before { content: counter(h1) "." counter(h2) " "; }`
+	html := `<h1>A</h1><h2>a</h2><h2>b</h2><h1>B</h1><h2>c</h2>`
+	pages := renderHTMLPages(t, css, html)
+	if len(pages) == 0 {
+		t.Fatal("no pages")
+	}
+	txt := pageText(pages[0])
+	for _, w := range []string{"1.1", "1.2", "2.1"} {
+		if !strings.Contains(txt, w) {
+			t.Errorf("number %q missing from page text %q", w, txt)
+		}
+	}
+	if strings.Contains(txt, "2.3") {
+		t.Errorf("h2 numbering continued across h1: %q", txt)
 	}
 }
 

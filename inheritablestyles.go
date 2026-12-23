@@ -1258,11 +1258,11 @@ type FormattingStyles struct {
 	trimAtBreak        bool // -bag-text-box-trim-at-break: trim-end, not inherited
 	paddingInlineStart bag.ScaledPoint
 	OlCounter          int
-	// LocalCounters holds CSS counter values defined in this element's
-	// scope. Children look up counter values by walking the StylesStack
-	// from the top down, so siblings share counters declared on the
-	// nearest common ancestor (e.g. <ol counter-reset: list-item> seen
-	// from each <li counter-increment: list-item>).
+	// LocalCounters holds the CSS counters that this element's children
+	// created (a counter-reset reaches the following siblings) or that a
+	// counter-increment created implicitly. Children look up counter
+	// values by walking the StylesStack from the top down, so siblings
+	// share them (e.g. <li counter-increment: list-item> below an <ol>).
 	LocalCounters    map[string]int
 	counterReset     map[string]int // CSS counter-reset on THIS element
 	counterIncrement map[string]int // CSS counter-increment on THIS element
@@ -2048,20 +2048,28 @@ func parseCounterList(v string, defaultValue int) map[string]int {
 type StylesStack []*FormattingStyles
 
 // applyCounters performs the per-element counter bookkeeping for the
-// styles at the top of the stack. counter-reset creates a counter in
-// the current scope; counter-increment finds the innermost counter of
-// the given name on the ancestor chain (creating one at the parent
+// styles at the top of the stack. counter-reset creates a counter whose
+// scope is the element, its descendants and its following siblings with
+// theirs (CSS Lists 3 §4.4), so it goes into the parent's frame: there
+// it replaces a counter of the same name that a previous sibling
+// created, and it nests inside one that an ancestor created, which sits
+// a frame further down. counter-increment finds the innermost counter
+// of the given name on the ancestor chain (creating one at the parent
 // scope when none exists, per CSS Lists 3 §3.2) and bumps it.
 func (ss *StylesStack) applyCounters() {
 	if len(*ss) == 0 {
 		return
 	}
 	cur := (*ss)[len(*ss)-1]
+	scope := cur
+	if len(*ss) >= 2 {
+		scope = (*ss)[len(*ss)-2]
+	}
 	for name, n := range cur.counterReset {
-		if cur.LocalCounters == nil {
-			cur.LocalCounters = map[string]int{}
+		if scope.LocalCounters == nil {
+			scope.LocalCounters = map[string]int{}
 		}
-		cur.LocalCounters[name] = n
+		scope.LocalCounters[name] = n
 	}
 	for name, n := range cur.counterIncrement {
 		// Walk up the stack to find an existing counter of this name.
