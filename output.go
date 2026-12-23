@@ -730,6 +730,9 @@ func (cb *CSSBuilder) paintMarginBox(mb *marginBox) error {
 		}
 	}
 	df.Doc.CurrentPage.OutputAt(x, outputY, vl)
+	if isRunningElement {
+		cb.paintRunningPositioned(vl)
+	}
 	return nil
 }
 

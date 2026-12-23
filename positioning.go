@@ -244,10 +244,23 @@ func (cb *CSSBuilder) paintPositionedItems(ins []*Insert, pageNum int) {
 	if len(ins) == 0 {
 		return
 	}
-	items := make([]*PositionedInsert, 0, len(ins))
 	for _, in := range ins {
 		in.placed = true
-		items = append(items, in.Positioned)
+	}
+	for _, pi := range sortPositioned(ins) {
+		cb.frontend.Doc.CurrentPage.OutputAt(pi.X, pi.Y, pi.Body)
+		cb.recordMarks(pi.Body, pageNum, pi.Y, false)
+	}
+}
+
+// sortPositioned returns the positioned elements among ins in painting
+// order: by z-index, then in document order.
+func sortPositioned(ins []*Insert) []*PositionedInsert {
+	var items []*PositionedInsert
+	for _, in := range ins {
+		if in.Class == InsertPositioned {
+			items = append(items, in.Positioned)
+		}
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
@@ -256,9 +269,16 @@ func (cb *CSSBuilder) paintPositionedItems(ins []*Insert, pageNum int) {
 		}
 		return a.SourceOrder < b.SourceOrder
 	})
-	for _, pi := range items {
+	return items
+}
+
+// paintRunningPositioned paints the elements with position: absolute in
+// the running element vl, which a page margin box shows. They belong to it
+// and come on every page that shows it, so they do not go through the
+// inserts of the page.
+func (cb *CSSBuilder) paintRunningPositioned(vl *node.VList) {
+	for _, pi := range sortPositioned(withNested(insertsOnNode(vl))) {
 		cb.frontend.Doc.CurrentPage.OutputAt(pi.X, pi.Y, pi.Body)
-		cb.recordMarks(pi.Body, pageNum, pi.Y, false)
 	}
 }
 

@@ -1713,6 +1713,12 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 			if isPlaceholderBox(inner) {
 				break
 			}
+			// So is a box with inserts and nothing inside to take them on,
+			// such as a block of a given height that holds only positioned
+			// elements: unwrapped, they would get lost.
+			if len(ownInserts(inner)) > 0 && !hasInsertCarrier(inner.List) {
+				break
+			}
 			// A box that repeats its decorations on every fragment splits in
 			// outputBlockSplit.
 			if _, _, clone := decorationClone(inner); clone || cb.fragmentTrim(inner) != (breakTrim{}) {

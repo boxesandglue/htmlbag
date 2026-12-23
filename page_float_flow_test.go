@@ -147,3 +147,25 @@ func TestAPageFloatSurvivesAPageWidthRebuild(t *testing.T) {
 	}
 	assertOnPageOf(t, pages, "NEXTPARA", "TOPFLOAT", "ABSBOX")
 }
+
+// A block that holds only positioned elements has nothing inside to carry
+// them: it keeps them itself.
+func TestPositionedElementsInABlockOfTheirOwn(t *testing.T) {
+	html := `<div style="height: 5cm"><div class="abs">ABSBOX</div></div><p style="break-before: page">NEXTPAGE</p>`
+	pages := renderHTMLPages(t, flowFloatCSS, html)
+	if got := pagesWith(pages, "ABSBOX"); len(got) != 1 || got[0] != 1 {
+		t.Errorf("ABSBOX on pages %v, want page 1", got)
+	}
+}
+
+// An element with position: absolute in a running element belongs to it
+// and comes on every page that shows it.
+func TestAPositionedElementInARunningElement(t *testing.T) {
+	css := flowFloatCSS + ` @page { @top-center { content: element(head) } } .head { position: running(head) }`
+	html := `<div class="head">Head<div class="abs">RUNABS</div></div>` + fillers("Body", 60)
+	pages := renderHTMLPages(t, css, html)
+	got := pagesWith(pages, "RUNABS")
+	if len(pages) < 2 || len(got) != len(pages) {
+		t.Errorf("RUNABS on pages %v of %d, want on every page", got, len(pages))
+	}
+}

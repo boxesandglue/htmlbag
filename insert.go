@@ -835,6 +835,35 @@ func propagateInsertsKey(from *node.VList, to node.Node, key string) {
 	}
 }
 
+// withNested is ins with the inserts nested in them, each once.
+func withNested(ins []*Insert) []*Insert {
+	var out []*Insert
+	var add func(ins []*Insert)
+	add = func(ins []*Insert) {
+		for _, in := range ins {
+			if slices.Contains(out, in) {
+				continue
+			}
+			out = append(out, in)
+			add(in.nested)
+		}
+	}
+	add(ins)
+	return out
+}
+
+// hasInsertCarrier reports whether propagateInsertsAttr finds a node in the
+// list n to put inserts on.
+func hasInsertCarrier(n node.Node) bool {
+	for ; n != nil; n = n.Next() {
+		switch n.(type) {
+		case *node.VList, *node.HList:
+			return true
+		}
+	}
+	return false
+}
+
 // commitInserts puts ins on the page being filled and updates the heights
 // the page reserves for them.
 func (cb *CSSBuilder) commitInserts(ins []*Insert) {

@@ -1048,19 +1048,7 @@ func (fc *flowCursor) ownInsertsOn(n node.Node) []*Insert {
 // pending is ins with the inserts nested in them, less those painted
 // already.
 func pending(ins []*Insert) []*Insert {
-	var out []*Insert
-	var add func(ins []*Insert)
-	add = func(ins []*Insert) {
-		for _, in := range ins {
-			if in.placed || slices.Contains(out, in) {
-				continue
-			}
-			out = append(out, in)
-			add(in.nested)
-		}
-	}
-	add(ins)
-	return out
+	return slices.DeleteFunc(withNested(ins), func(in *Insert) bool { return in.placed })
 }
 
 // insertsIn is insertsOn for every node of nodes.
