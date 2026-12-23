@@ -59,6 +59,9 @@ func TestNamedStringCarriers(t *testing.T) {
 		{"list", `<ul><li style="string-set: x 'v'">A</li></ul>`, "v"},
 		{"attribute", `<p title="t" style="string-set: x attr(title)">A</p>`, "t"},
 		{"mixed", `<p style="string-set: x 'a' content() 'b'">T</p>`, "aTb"},
+		// htmlbag#139: painted out of the flow, on the page of its containing block.
+		{"absolute", `<div style="position: absolute; top: 3cm; string-set: x content()">Abs</div><p>A</p>`, "Abs"},
+		{"float", `<div style="float: left; width: 2cm; string-set: x content()">Fl</div><p>A</p>`, "Fl"},
 		// An empty block makes no box, so nothing of it reaches a page.
 		{"empty element", `<p>A</p><div style="string-set: x 'v'"></div><p>B</p>`, ""},
 		{"hidden element", `<p style="display: none; string-set: x 'v'">A</p>`, ""},

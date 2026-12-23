@@ -234,7 +234,10 @@ func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *front
 // above in-flow non-positioned descendants and floats, so the caller
 // (flushInserts) must invoke this after the buffered body and
 // bottom-floats have been laid down but before the page is shipped.
-func (cb *CSSBuilder) paintPositionedItems() {
+// The headings, ids and named strings inside a positioned element take
+// pageNum, the page it is painted on; they count after the body of the
+// page, so string(name, first) prefers an assignment in the flow.
+func (cb *CSSBuilder) paintPositionedItems(pageNum int) {
 	if len(cb.positionedItems) == 0 {
 		return
 	}
@@ -247,6 +250,7 @@ func (cb *CSSBuilder) paintPositionedItems() {
 	})
 	for _, pi := range cb.positionedItems {
 		cb.frontend.Doc.CurrentPage.OutputAt(pi.X, pi.Y, pi.Body)
+		cb.recordMarks(pi.Body, pageNum, pi.Y, false)
 	}
 	cb.positionedItems = nil
 }

@@ -864,7 +864,7 @@ func (cb *CSSBuilder) flushInsertsIn(reg region) error {
 	// top-floats → buffered body → positioned → bottom-floats →
 	// footnotes. Positioned items already carry resolved PDF
 	// coordinates, so paintPositionedItems just sorts and outputs.
-	cb.paintPositionedItems()
+	cb.paintPositionedItems(reg.pageNum)
 
 	// Bottom-floats first (they need pageInsertHeight[InsertFootnote] to
 	// know their floor), then footnotes.
