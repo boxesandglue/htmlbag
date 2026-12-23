@@ -603,15 +603,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 				ih.BorderBottomRightRadius = size
 			}
 		case "border-right-style", "border-left-style", "border-top-style", "border-bottom-style":
-			var sty frontend.BorderStyle
-			switch v {
-			case "none":
-				// default
-			case "solid":
-				sty = frontend.BorderStyleSolid
-			default:
-				// logger.Error(fmt.Sprintf("not implemented: border style %q", v))
-			}
+			sty := parseBorderStyle(v)
 			switch k {
 			case "border-right-style":
 				ih.BorderRightStyle = sty
@@ -874,8 +866,7 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 		case "column-rule-width":
 			setLength(&ih.multicol.ruleWidth, v)
 		case "column-rule-style":
-			// As with borders, only solid is drawn.
-			ih.multicol.ruleSolid = v == "solid"
+			ih.multicol.ruleStyle = parseBorderStyle(v)
 		case "column-rule-color":
 			// currentcolor, the initial value, is the element's color,
 			// which Output fills in.

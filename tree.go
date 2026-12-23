@@ -210,6 +210,13 @@ func (c *CSS) warnInvalidValue(property string, value tokenstream) {
 		_, valid = parseHyphenCharacter(text)
 	case "hyphenate-limit-chars":
 		_, valid = parseHyphenLimits(text)
+	case "border", "border-top", "border-right", "border-bottom", "border-left", "border-style",
+		"border-top-style", "border-right-style", "border-bottom-style", "border-left-style":
+		for _, word := range strings.Fields(strings.ToLower(text)) {
+			if solidBorderStyles[word] && c.warnOnce("border style "+word) {
+				bag.Logger.Warn("border style "+word+" is not supported, drawing it solid", "value", text)
+			}
+		}
 	case "text-transform":
 		var unsupported []string
 		_, unsupported, valid = parseTextTransform(text)

@@ -29,10 +29,10 @@ type multicol struct {
 	spanAll bool
 	// fillAuto is column-fill: auto; the initial balance is false.
 	fillAuto bool
-	// ruleWidth, ruleSolid and ruleColor are the column-rule longhands. As
-	// with borders, solid is the only style drawn.
+	// ruleWidth, ruleStyle and ruleColor are the column-rule longhands,
+	// with the styles of a border.
 	ruleWidth bag.ScaledPoint
-	ruleSolid bool
+	ruleStyle frontend.BorderStyle
 	ruleColor *color.Color
 	// boxed is set for an element with a border, a background or padding,
 	// which cannot hand its children to the columns of the page.
@@ -254,7 +254,7 @@ func (cr *columnRegions) startRow(top bag.ScaledPoint) {
 // column. A trial draws nothing.
 func (cr *columnRegions) endRow() {
 	r := cr.rule
-	if cr.trial || cr.span || !r.ruleSolid || r.ruleWidth <= 0 || cr.rowUsed <= 0 {
+	if cr.trial || cr.span || r.ruleStyle == frontend.BorderStyleNone || r.ruleWidth <= 0 || cr.rowUsed <= 0 {
 		return
 	}
 	col := r.ruleColor
@@ -274,6 +274,10 @@ func (cr *columnRegions) endRow() {
 			Rect(0, 0, r.ruleWidth, -cr.rowUsed).
 			Fill().
 			String()
+		if r.ruleStyle.Stroked() {
+			rule.Hide = true
+			rule.Pre = frontend.StrokeBorder(r.ruleStyle, *col, r.ruleWidth, r.ruleWidth/2, 0, r.ruleWidth/2, -cr.rowUsed)
+		}
 		vl := node.Vpack(rule)
 		vl.Attributes = node.H{"origin": "column rule", "artifact": document.ArtifactLayout}
 		x := cr.page.left + bag.ScaledPoint(i+1)*width + bag.ScaledPoint(i)*cr.gap + (cr.gap-r.ruleWidth)/2

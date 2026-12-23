@@ -7,6 +7,7 @@ import (
 
 	"github.com/boxesandglue/boxesandglue/backend/bag"
 	"github.com/boxesandglue/boxesandglue/backend/document"
+	"github.com/boxesandglue/boxesandglue/frontend"
 )
 
 // The column properties are read with their shorthands, and none of them
@@ -20,8 +21,8 @@ func TestMulticolProperties(t *testing.T) {
 	if !m.gapSet || m.gap != bag.MustSP("20pt") {
 		t.Errorf("column-gap %v (set %v), want 20pt", m.gap, m.gapSet)
 	}
-	if m.ruleWidth != bag.MustSP("0.5pt") || !m.ruleSolid || rgb(t, m.ruleColor) != rgb(t, resolveOnto(t, baseStyles(), resolveCSSText(`color: red`)).color) {
-		t.Errorf("column-rule %v solid %v %s, want 0.5pt solid red", m.ruleWidth, m.ruleSolid, rgb(t, m.ruleColor))
+	if m.ruleWidth != bag.MustSP("0.5pt") || m.ruleStyle != frontend.BorderStyleSolid || rgb(t, m.ruleColor) != rgb(t, resolveOnto(t, baseStyles(), resolveCSSText(`color: red`)).color) {
+		t.Errorf("column-rule %v style %v %s, want 0.5pt solid red", m.ruleWidth, m.ruleStyle, rgb(t, m.ruleColor))
 	}
 	if !m.fillAuto {
 		t.Error("column-fill: auto not read")

@@ -359,6 +359,8 @@ func applyTableBorderModel(tbl *frontend.Table, settings frontend.TypesettingSet
 	tbl.BorderRightWidth, tbl.BorderRightColor = hv.BorderRightWidth, hv.BorderRightColor
 	tbl.BorderBottomWidth, tbl.BorderBottomColor = hv.BorderBottomWidth, hv.BorderBottomColor
 	tbl.BorderLeftWidth, tbl.BorderLeftColor = hv.BorderLeftWidth, hv.BorderLeftColor
+	tbl.BorderTopStyle, tbl.BorderRightStyle = hv.BorderTopStyle, hv.BorderRightStyle
+	tbl.BorderBottomStyle, tbl.BorderLeftStyle = hv.BorderBottomStyle, hv.BorderLeftStyle
 }
 
 // tableBorderInWrapper reports whether the table's own border is drawn by the
@@ -532,6 +534,12 @@ func (cb *CSSBuilder) buildTD(te *frontend.Text, row *frontend.TableRow, isHeade
 	if v, ok := settings[frontend.SettingBorderRightColor]; ok && v != nil {
 		td.BorderRightColor = v.(*color.Color)
 	}
+	// A dashed or dotted border is stroked; the width alone decides
+	// whether the cell has one.
+	td.BorderTopStyle, _ = settings[frontend.SettingBorderTopStyle].(frontend.BorderStyle)
+	td.BorderBottomStyle, _ = settings[frontend.SettingBorderBottomStyle].(frontend.BorderStyle)
+	td.BorderLeftStyle, _ = settings[frontend.SettingBorderLeftStyle].(frontend.BorderStyle)
+	td.BorderRightStyle, _ = settings[frontend.SettingBorderRightStyle].(frontend.BorderStyle)
 	// CSS vertical-align (top/middle/bottom) maps to TableCell.VAlign.
 	// Without this propagation cells default to middle, which mid-aligns
 	// short labels next to multi-line bodies in a hanging-indent layout.

@@ -228,13 +228,7 @@ func (cb *CSSBuilder) CSSPropertiesToValues(p HTMLProperties) HTMLValues {
 		case "border-left-color":
 			hv.BorderLeftColor = d.GetColor(v)
 		case "border-top-style", "border-right-style", "border-bottom-style", "border-left-style":
-			var sty frontend.BorderStyle
-			switch v {
-			case "none":
-				sty = frontend.BorderStyleNone
-			default:
-				sty = frontend.BorderStyleSolid
-			}
+			sty := parseBorderStyle(v)
 			switch k {
 			case "border-top-style":
 				hv.BorderTopStyle = sty
@@ -483,6 +477,20 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 		hasTop := hv.BorderTopWidth > 0 && hv.BorderTopStyle != frontend.BorderStyleNone
 		hasBottom := hv.BorderBottomWidth > 0 && hv.BorderBottomStyle != frontend.BorderStyleNone
 
+		// side paints one side in its trapezoid: filled, or for a dashed
+		// or dotted border clipped to the trapezoid, where the line along
+		// the middle of the side (from (lx1, ly1) to (lx2, ly2)) is
+		// stroked. The diagonal clip splits a corner between its sides as
+		// the fill does.
+		side := func(style frontend.BorderStyle, col color.Color, wd bag.ScaledPoint, trap [4][2]bag.ScaledPoint, lx1, ly1, lx2, ly2 bag.ScaledPoint) {
+			if !style.Stroked() {
+				inner.ColorNonstroking(col).Moveto(trap[0][0], trap[0][1]).Lineto(trap[1][0], trap[1][1]).Lineto(trap[2][0], trap[2][1]).Lineto(trap[3][0], trap[3][1]).Close().Fill()
+				return
+			}
+			inner.Save().Moveto(trap[0][0], trap[0][1]).Lineto(trap[1][0], trap[1][1]).Lineto(trap[2][0], trap[2][1]).Lineto(trap[3][0], trap[3][1]).Close().Clip().Endpath()
+			inner.Literal(frontend.StrokeBorder(style, col, wd, lx1, ly1, lx2, ly2)).Restore()
+		}
+
 		// Inner radii for each corner (matching getBorderPaths calculations).
 		innerTLR := bag.Max(0, hv.BorderTopLeftRadius-hv.BorderLeftWidth)
 		innerTRR := bag.Max(0, hv.BorderTopRightRadius-hv.BorderRightWidth)
@@ -505,7 +513,8 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 				try_ = y1 - innerTRR
 			}
 			if hv.BorderTopColor.Space != color.ColorNone {
-				inner.ColorNonstroking(*hv.BorderTopColor).Moveto(x0, y0).Lineto(tlx, tly).Lineto(trx, try_).Lineto(x3, y0).Close().Fill()
+				y := y0 - hv.BorderTopWidth/2
+				side(hv.BorderTopStyle, *hv.BorderTopColor, hv.BorderTopWidth, [4][2]bag.ScaledPoint{{x0, y0}, {tlx, tly}, {trx, try_}, {x3, y0}}, x0, y, x3, y)
 			}
 		}
 		if hasLeft {
@@ -524,7 +533,8 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 				lby = y2 + innerBLR
 			}
 			if hv.BorderLeftColor.Space != color.ColorNone {
-				inner.ColorNonstroking(*hv.BorderLeftColor).Moveto(x0, y3).Lineto(lbx, lby).Lineto(ltx, lty).Lineto(x0, y0).Close().Fill()
+				x := x0 + hv.BorderLeftWidth/2
+				side(hv.BorderLeftStyle, *hv.BorderLeftColor, hv.BorderLeftWidth, [4][2]bag.ScaledPoint{{x0, y3}, {lbx, lby}, {ltx, lty}, {x0, y0}}, x, y0, x, y3)
 			}
 		}
 		if hasBottom {
@@ -543,7 +553,8 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 				bry = y2 + innerBRR
 			}
 			if hv.BorderBottomColor.Space != color.ColorNone {
-				inner.ColorNonstroking(*hv.BorderBottomColor).Moveto(x0, y3).Lineto(x3, y3).Lineto(brx, bry).Lineto(blx, bly).Close().Fill()
+				y := y3 + hv.BorderBottomWidth/2
+				side(hv.BorderBottomStyle, *hv.BorderBottomColor, hv.BorderBottomWidth, [4][2]bag.ScaledPoint{{x0, y3}, {x3, y3}, {brx, bry}, {blx, bly}}, x0, y, x3, y)
 			}
 		}
 		if hasRight {
@@ -562,7 +573,8 @@ func (cb *CSSBuilder) HTMLBorder(vl *node.VList, hv HTMLValues) *node.VList {
 				rby = y2 + innerBRR
 			}
 			if hv.BorderRightColor.Space != color.ColorNone {
-				inner.ColorNonstroking(*hv.BorderRightColor).Moveto(rbx, rby).Lineto(x3, y3).Lineto(x3, y0).Lineto(rtx, rty).Close().Fill()
+				x := x3 - hv.BorderRightWidth/2
+				side(hv.BorderRightStyle, *hv.BorderRightColor, hv.BorderRightWidth, [4][2]bag.ScaledPoint{{rbx, rby}, {x3, y3}, {x3, y0}, {rtx, rty}}, x, y0, x, y3)
 			}
 		}
 
