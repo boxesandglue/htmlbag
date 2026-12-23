@@ -367,3 +367,17 @@ func TestRunningElementBeforeSpanner(t *testing.T) {
 		t.Errorf("positioned element on page %d, want 1", p)
 	}
 }
+
+// A running element before a forced break to a page side goes with the block
+// after the break, and the side still holds: the group starts with the
+// running element now, which has no break of its own.
+func TestRunningElementBeforeBreakRight(t *testing.T) {
+	html := `<html><body><p>One</p><div class="head">HeadTwo</div><h1 style="break-before: right">Two</h1></body></html>`
+	pages := renderHTMLPages(t, runningHeadCSS(""), html)
+	if len(pages) != 3 || pageOf(pages, "Two") != 3 {
+		t.Fatalf("got %d pages with Two on page %d, want 3 pages with Two on page 3", len(pages), pageOf(pages, "Two"))
+	}
+	if got, want := headsOnPages(pages, "HeadTwo"), []string{"", "", "HeadTwo"}; !slices.Equal(got, want) {
+		t.Errorf("pages show %q, want %q", got, want)
+	}
+}

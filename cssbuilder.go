@@ -1244,7 +1244,7 @@ func (cb *CSSBuilder) flowText(te *frontend.Text, fc *flowCursor) (bag.ScaledPoi
 			groupStart += len(groups[i-1])
 		}
 		var brk string
-		if t, ok := group[0].(*frontend.Text); ok {
+		if t := firstGroupText(group); t != nil {
 			brk = textBreakBefore(t, fc.forcedKeyword)
 		}
 		if cr != nil {
@@ -1260,7 +1260,7 @@ func (cb *CSSBuilder) flowText(te *frontend.Text, fc *flowCursor) (bag.ScaledPoi
 				return 0, err
 			}
 		} else {
-			if t, ok := group[0].(*frontend.Text); ok {
+			if t := firstGroupText(group); t != nil {
 				cb.followPageChange(t)
 			}
 			if err := fc.breakTo(brk, nil); err != nil {
@@ -1392,6 +1392,19 @@ func findBody(te *frontend.Text) *frontend.Text {
 		}
 		te = child
 	}
+}
+
+// firstGroupText is the first block of a group, past the running elements
+// that splitTextAtPageBreaks moved in front of it, or nil.
+func firstGroupText(group []any) *frontend.Text {
+	for _, itm := range group {
+		if _, ok := itm.(blockInsert); ok {
+			continue
+		}
+		t, _ := itm.(*frontend.Text)
+		return t
+	}
+	return nil
 }
 
 // textBreakBefore is the forced break-before keyword of t, as forced reports
