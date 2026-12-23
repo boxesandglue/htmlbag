@@ -61,6 +61,9 @@ func TestTableIDIsADestination(t *testing.T) {
 		{"header", `<table id="t"><thead><tr><th>h</th></tr></thead><tbody><tr><td>a</td></tr></tbody></table>`, "row"},
 		{"border", `<table id="t" style="border: 1pt solid black; padding: 2pt"><tr><td>a</td></tr></table>`, "row"},
 		{"caption", `<table id="t"><caption>Table 1. Numbers</caption><tr><td>a</td></tr></table>`, "before"},
+		// A caption below the table (htmlbag#140) does not take it: a link
+		// to the table shows the table.
+		{"caption below", `<table id="t"><caption style="caption-side: bottom">Table 1. Numbers</caption><tr><td>a</td></tr></table>`, "row"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := destPlaces(buildHTML(t, floatBuilder(t), `<p>Text</p>`+tc.html), "t")

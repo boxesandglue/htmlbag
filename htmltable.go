@@ -313,6 +313,10 @@ func (cb *CSSBuilder) buildTable(te *frontend.Text, wd bag.ScaledPoint) (*node.V
 	if cb.enableTagging {
 		tableSE := cb.tagTable(te, vl, tbl, langTag, cb.pendingCaptions[te])
 		delete(cb.pendingCaptions, te)
+		if cb.tableElements == nil {
+			cb.tableElements = map[*frontend.Text]*document.StructureElement{}
+		}
+		cb.tableElements[te] = tableSE
 		id, _ := te.Settings[frontend.SettingElementID].(string)
 		cb.registerDestination(id, tableSE)
 	}

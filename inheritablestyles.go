@@ -892,6 +892,15 @@ func StylesToStyles(ih *FormattingStyles, attributes StyleMap, df *frontend.Docu
 			default:
 				bag.Logger.Warn("unknown box-decoration-break value", "value", v)
 			}
+		case "caption-side":
+			switch v {
+			case "top", "block-start":
+				ih.captionBottom = false
+			case "bottom", "block-end":
+				ih.captionBottom = true
+			default:
+				bag.Logger.Warn("unknown caption-side value, ignoring it", "value", v)
+			}
 		case "border-collapse":
 			switch v {
 			case "separate":
@@ -1258,6 +1267,8 @@ type FormattingStyles struct {
 	trimAtBreak        bool // -bag-text-box-trim-at-break: trim-end, not inherited
 	paddingInlineStart bag.ScaledPoint
 	OlCounter          int
+	// captionBottom is caption-side: bottom, which is inherited.
+	captionBottom bool
 	// LocalCounters holds the CSS counters that this element's children
 	// created (a counter-reset reaches the following siblings) or that a
 	// counter-increment created implicitly. Children look up counter
@@ -1593,6 +1604,7 @@ func (is *FormattingStyles) Clone() *FormattingStyles {
 		ListStyleType:      is.ListStyleType,
 		ListPaddingLeft:    is.ListPaddingLeft,
 		OlCounter:          is.OlCounter,
+		captionBottom:      is.captionBottom,
 		preserveWhitespace: is.preserveWhitespace,
 		// CSS Text Decoration 3 §2.2: a decoration propagates to in-flow
 		// descendants, so <u>a <b>b</b></u> underlines both runs. Without this
@@ -2390,6 +2402,13 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 			cb.recordAnchorSnapshot(id, ss)
 		}
 	}
+	// The table this caption belongs to sets it below its rows.
+	if item.Data == "caption" && styles.captionBottom {
+		if cb.captionsBelow == nil {
+			cb.captionsBelow = map[*frontend.Text]bool{}
+		}
+		cb.captionsBelow[newte] = true
+	}
 	// A named string reads the counters here as well, its marker goes into
 	// the element's first paragraph once that exists.
 	stringsMarker, hasStrings := cb.setStrings(item, ss, anchorPages)
@@ -2916,16 +2935,22 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 			// whose whole rendering is its border), and a cell's
 			// placeholders for a pre-rendered VList, and one among blocks.
 			isPlaceholder := te.Settings[frontend.SettingPrerenderedVListID] != nil
+			var below []any
 			if itm.Data == "table" {
-				captions := liftCaptions(te)
-				for _, c := range captions {
-					cb.noteCaption(c.(*frontend.Text), te)
+				above, under := cb.liftCaptions(te)
+				for _, c := range above {
+					cb.noteCaption(c.(*frontend.Text), te, true)
 				}
-				newte.Items = append(newte.Items, captions...)
+				for _, c := range under {
+					cb.noteCaption(c.(*frontend.Text), te, false)
+				}
+				newte.Items = append(newte.Items, above...)
+				below = under
 			}
 			if len(te.Items) > 0 || itm.Data == "tr" || itm.Data == "td" || itm.Data == "th" || itm.Data == "col" || te.Settings[settingCSSHeight] != nil || hasVisibleDecoration(te.Settings) || isPlaceholder {
 				newte.Items = append(newte.Items, te)
 			}
+			newte.Items = append(newte.Items, below...)
 		}
 	}
 	if item.Dir == ModeVertical && cur == ModeVertical {
@@ -3104,28 +3129,35 @@ func (cb *CSSBuilder) applyFootnoteSettings(settings frontend.TypesettingSetting
 }
 
 // liftCaptions takes the <caption> children out of the table te and returns
-// them, to be set as blocks above the table (caption-side: top): the table
-// builder reads rows only. A caption keeps with the table at a break unless
-// it declares break-after itself.
-func liftCaptions(te *frontend.Text) []any {
-	var captions []any
+// them, to be set as blocks above the table (caption-side: top) and below it
+// (caption-side: bottom): the table builder reads rows only. A caption above
+// keeps with the table at a break unless it declares break-after itself, one
+// below avoids a break before it.
+func (cb *CSSBuilder) liftCaptions(te *frontend.Text) (above, below []any) {
 	rest := te.Items[:0:0]
 	for _, itm := range te.Items {
 		if t, ok := itm.(*frontend.Text); ok {
 			if elt, _ := t.Settings[frontend.SettingDebug].(string); elt == "caption" {
+				if cb.captionsBelow[t] {
+					if _, ok := t.Settings[frontend.SettingPageBreakBefore]; !ok {
+						t.Settings[frontend.SettingPageBreakBefore] = "avoid"
+					}
+					below = append(below, t)
+					continue
+				}
 				if _, ok := t.Settings[frontend.SettingPageBreakAfter]; !ok {
 					t.Settings[frontend.SettingPageBreakAfter] = "avoid"
 				}
-				captions = append(captions, t)
+				above = append(above, t)
 				continue
 			}
 		}
 		rest = append(rest, itm)
 	}
-	if len(captions) > 0 {
+	if len(above)+len(below) > 0 {
 		te.Items = rest
 	}
-	return captions
+	return above, below
 }
 
 // hyperlinkOf returns the link of an <a> element: its href, or the target

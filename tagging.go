@@ -531,14 +531,18 @@ func (cb *CSSBuilder) registerDestination(id string, se *document.StructureEleme
 	}
 }
 
-// noteCaption records that caption, a block set above table, is the
-// table's caption, so that its structure element goes into the Table.
-func (cb *CSSBuilder) noteCaption(caption, table *frontend.Text) {
+// noteCaption records that caption, a block set above table (or below it,
+// without above), is the table's caption, so that its structure element goes
+// into the Table. The first caption above the table carries its destination.
+func (cb *CSSBuilder) noteCaption(caption, table *frontend.Text, above bool) {
 	if cb.captionTables == nil {
 		cb.captionTables = map[*frontend.Text]*frontend.Text{}
 		cb.pendingCaptions = map[*frontend.Text][]*document.StructureElement{}
 	}
 	cb.captionTables[caption] = table
+	if !above {
+		return
+	}
 	if cb.firstCaptions == nil {
 		cb.firstCaptions = map[*frontend.Text]*frontend.Text{}
 	}

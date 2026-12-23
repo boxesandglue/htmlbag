@@ -203,11 +203,16 @@ type CSSBuilder struct {
 	spanners  map[*frontend.Text]bool
 	// captionTables maps the Text of a <caption> to the Text of its table,
 	// pendingCaptions a table to the Caption elements tagged for it before
-	// the table is built.
+	// the table is built, and tableElements a table to its Table element
+	// once it is, for the captions set below it.
 	captionTables   map[*frontend.Text]*frontend.Text
 	pendingCaptions map[*frontend.Text][]*document.StructureElement
-	// firstCaptions maps the Text of a table to its first caption, which
-	// carries the destination of the table's id.
+	tableElements   map[*frontend.Text]*document.StructureElement
+	// captionsBelow holds the Text of each <caption> with caption-side:
+	// bottom.
+	captionsBelow map[*frontend.Text]bool
+	// firstCaptions maps the Text of a table to its first caption above it,
+	// which carries the destination of the table's id.
 	firstCaptions map[*frontend.Text]*frontend.Text
 	// cellFigures are the Figures of the images in a table cell, which
 	// tagTable links below the cell's element.

@@ -1298,9 +1298,14 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 				switch {
 				case cb.captionTables[te] != nil:
 					// The caption of a table is the first child of the
-					// Table element, which buildTable creates next.
+					// Table element, which buildTable creates next, or,
+					// set below the table, its last child (ISO 32005).
 					table := cb.captionTables[te]
-					cb.pendingCaptions[table] = append(cb.pendingCaptions[table], se)
+					if tableSE := cb.tableElements[table]; tableSE != nil {
+						addChild(tableSE, se)
+					} else {
+						cb.pendingCaptions[table] = append(cb.pendingCaptions[table], se)
+					}
 					tagVList(vl, se)
 				case canonical == "LI":
 					addChild(cb.structureCurrent, se)
