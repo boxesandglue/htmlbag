@@ -4034,20 +4034,6 @@ func hasContents(areaAttributes StyleMap, contentTokens []ContentToken) bool {
 	return content != "none" && content != "normal"
 }
 
-type pageMarginBox struct {
-	minWidth    bag.ScaledPoint
-	maxWidth    bag.ScaledPoint
-	areaWidth   bag.ScaledPoint
-	areaHeight  bag.ScaledPoint
-	hasContents bool
-	widthAuto   bool
-	halign      frontend.HorizontalAlignment
-	x           bag.ScaledPoint
-	y           bag.ScaledPoint
-	wd          bag.ScaledPoint
-	ht          bag.ScaledPoint
-}
-
 // imagePath returns the path of the image file that the src of an <img> names.
 // URLs and absolute paths stay as they are.
 func (cb *CSSBuilder) imagePath(src string) string {
