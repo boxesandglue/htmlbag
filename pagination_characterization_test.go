@@ -372,9 +372,6 @@ func TestCharacterizeBuilderStateAfterPagination(t *testing.T) {
 			t.Errorf("insert height %s of class %d is left", h, class)
 		}
 	}
-	if len(cb.positionedItems) != 0 {
-		t.Errorf("%d positioned items are left", len(cb.positionedItems))
-	}
 	if cb.fragLines != nil {
 		t.Errorf("the widows/orphans map is left: %v", cb.fragLines)
 	}

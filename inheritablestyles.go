@@ -2879,20 +2879,22 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 			}
 			// Block-level float: build the body via a recursive Output()
 			// call (treats float children as block-level), and append a
-			// marker to the parent. extractFloats picks up the marker at
-			// paragraph-formatting time and lifts the body into the
+			// marker to the parent. extractFloatsShallow picks up the
+			// marker at formatting time and lifts the body into the
 			// page-level insert system.
 			if isPositionedElement(itm) {
 				// Out of flow: handlePositioned formats the body
-				// against the resolved containing-block geometry,
-				// resolves top/right/bottom/left into PDF
-				// coordinates, and appends a PositionedInsert that
-				// flushInserts paints. The element contributes
-				// nothing to newte.Items — it must not influence
-				// in-flow layout.
-				if err := cb.handlePositioned(itm, ss, df, anchorPages); err != nil {
+				// against the resolved containing-block geometry and
+				// resolves top/right/bottom/left into PDF coordinates.
+				// What it returns stands in newte.Items as a
+				// blockInsert, which takes no room: the block after it
+				// brings the element to its page, where flushInserts
+				// paints it.
+				ins, err := cb.handlePositioned(itm, ss, df, anchorPages)
+				if err != nil {
 					return nil, err
 				}
+				newte.Items = append(newte.Items, blockInsert{ins})
 				continue
 			}
 			if name := runningElementName(itm); name != "" {
@@ -2910,7 +2912,7 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 				if err != nil {
 					return nil, err
 				}
-				newte.Items = append(newte.Items, insertMarker{Class: floatClassFor(itm), Body: floatBody})
+				newte.Items = append(newte.Items, insertMarker{Class: floatClassFor(itm), Body: floatBody, block: true})
 				continue
 			}
 			te, err := Output(cb, itm, ss, df, anchorPages)

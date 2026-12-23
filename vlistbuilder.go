@@ -75,30 +75,13 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 	if _, err := cb.extractFootnotesShallow(te, wd); err != nil {
 		return nil, err
 	}
-	var inserts []*Insert
-	topFloats, err := cb.extractFloatsShallow(te, wd, InsertFloatTop)
-	if err != nil {
-		return nil, err
-	}
-	bottomFloats, err := cb.extractFloatsShallow(te, wd, InsertFloatBottom)
-	if err != nil {
-		return nil, err
-	}
-	inserts = append(inserts, topFloats...)
-	inserts = append(inserts, bottomFloats...)
-
-	// attachInserts is called by either branch on the resulting top-level
-	// VList just before returning, so the page builder sees the inserts
-	// attribute regardless of whether te was a block container or a
-	// single paragraph.
-	attachInserts := func(vl *node.VList) {
-		if len(inserts) == 0 {
-			return
+	// A block-level page float becomes a blockInsert, which the block after
+	// it carries to the page (attrFlowInserts): the float goes to the page
+	// that holds its place in the flow.
+	for _, class := range [...]InsertClass{InsertFloatTop, InsertFloatBottom} {
+		if err := cb.extractFloatsShallow(te, wd, class); err != nil {
+			return nil, err
 		}
-		if vl.Attributes == nil {
-			vl.Attributes = node.H{}
-		}
-		vl.Attributes["inserts"] = inserts
 	}
 
 	// Get padding-left from this element. It gets stamped onto the
@@ -307,9 +290,21 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 			}
 		}
 
+		// pendingIns are the page floats and positioned elements met since
+		// the last block. They go with the next block (attrFlowInserts),
+		// so they come to the page that holds their place in the flow.
+		// lastCarrier is the last block that can take them. A table cannot:
+		// it commits its inserts with its last rows.
+		var pendingIns []*Insert
+		var lastCarrier *node.VList
+
 		te.Items = cb.liftLeadingFloats(te.Items)
 		cb.passTrimDown(te)
 		for i, itm := range te.Items {
+			if bi, ok := itm.(blockInsert); ok {
+				pendingIns = append(pendingIns, bi.ins)
+				continue
+			}
 			for _, side := range [...]*[]*floatBand{&bands.left, &bands.right} {
 				if len(*side) > 0 && clearsBand(itm, (*side)[0]) {
 					skipSide(side, "clear")
@@ -629,6 +624,15 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 				cb.placeTableDest(t, vl)
 				cb.stampLineSnap(vl, t)
 
+				if !isTable(vl) {
+					addFlowInserts(vl, pendingIns)
+					pendingIns = nil
+					lastCarrier = vl
+				} else if len(pendingIns) > 0 && lastCarrier != nil {
+					addFlowInserts(lastCarrier, pendingIns)
+					pendingIns = nil
+				}
+
 				vls.List = node.InsertAfter(vls.List, node.Tail(vls.List), vl)
 				if vl.Width > vls.Width {
 					vls.Width = vl.Width
@@ -944,7 +948,15 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 			}
 		}
 
-		attachInserts(vls)
+		// Page floats and positioned elements with no block after them go
+		// with the last block before them, or with the container.
+		if len(pendingIns) > 0 {
+			if lastCarrier != nil {
+				addFlowInserts(lastCarrier, pendingIns)
+			} else {
+				addFlowInserts(vls, pendingIns)
+			}
+		}
 		return vls, nil
 	}
 
@@ -961,16 +973,16 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 	if _, err := cb.extractFootnotes(te, contentWidth); err != nil {
 		return nil, err
 	}
-	deepTopFloats, err := cb.extractFloats(te, contentWidth, InsertFloatTop)
-	if err != nil {
-		return nil, err
+	// The floats too: each goes with the line that holds it.
+	for _, class := range [...]InsertClass{InsertFloatTop, InsertFloatBottom} {
+		if _, err := cb.extractFloats(te, contentWidth, class, true); err != nil {
+			return nil, err
+		}
 	}
-	deepBottomFloats, err := cb.extractFloats(te, contentWidth, InsertFloatBottom)
-	if err != nil {
-		return nil, err
-	}
-	inserts = append(inserts, deepTopFloats...)
-	inserts = append(inserts, deepBottomFloats...)
+	// The page floats and positioned elements that stand between the
+	// blocks of a paragraph's content go with the paragraph.
+	blockIns, restoreBlockInserts := takeBlockInserts(te)
+	defer restoreBlockInserts()
 
 	// Pull inline-anchor markers out of the Text tree before the
 	// paragraph builds so they don't confuse Mknodes. The indices
@@ -1117,7 +1129,7 @@ func (cb *CSSBuilder) buildVlistInternal(te *frontend.Text, wd bag.ScaledPoint) 
 		vl.Attributes["_anchor_indices"] = append(existing, inlineAnchorIndices...)
 	}
 
-	attachInserts(vl)
+	addFlowInserts(vl, blockIns)
 
 	// CSS height on a leaf block: extend to the declared height before the
 	// border wrap so padding/border stay outside the height (content box).

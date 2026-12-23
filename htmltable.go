@@ -620,11 +620,11 @@ func (cb *CSSBuilder) buildTD(te *frontend.Text, row *frontend.TableRow, isHeade
 				}
 				cb.tableInserts = append(cb.tableInserts, fns...)
 			}
-			topFls, err := cb.extractFloats(t, cb.tableInsertWidth, InsertFloatTop)
+			topFls, err := cb.extractFloats(t, cb.tableInsertWidth, InsertFloatTop, false)
 			if err == nil && len(topFls) > 0 {
 				cb.tableInserts = append(cb.tableInserts, topFls...)
 			}
-			bottomFls, err := cb.extractFloats(t, cb.tableInsertWidth, InsertFloatBottom)
+			bottomFls, err := cb.extractFloats(t, cb.tableInsertWidth, InsertFloatBottom, false)
 			if err == nil && len(bottomFls) > 0 {
 				cb.tableInserts = append(cb.tableInserts, bottomFls...)
 			}

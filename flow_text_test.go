@@ -219,9 +219,6 @@ func TestFlowTextTwiceLeavesNothingBehind(t *testing.T) {
 				t.Errorf("run %d left %d inserts of class %d", run, len(ins), class)
 			}
 		}
-		if len(cb.positionedItems) > 0 {
-			t.Errorf("run %d left %d positioned items", run, len(cb.positionedItems))
-		}
 	}
 	if len(fe.Doc.Pages) != 0 {
 		t.Errorf("FlowText made %d pages", len(fe.Doc.Pages))
@@ -425,8 +422,8 @@ func TestFlowTextWarnsAboutPageLevelContent(t *testing.T) {
 			if len(fe.Doc.Pages) != pages {
 				t.Errorf("FlowText made %d pages", len(fe.Doc.Pages)-pages)
 			}
-			if len(cb.runningElements) > 0 || len(cb.positionedItems) > 0 {
-				t.Errorf("left %d running elements and %d positioned items", len(cb.runningElements), len(cb.positionedItems))
+			if len(cb.runningElements) > 0 || len(cb.pageInserts[InsertPositioned]) > 0 {
+				t.Errorf("left %d running elements and %d positioned items", len(cb.runningElements), len(cb.pageInserts[InsertPositioned]))
 			}
 		})
 	}

@@ -945,6 +945,9 @@ func nextInFlowMarginTop(items []any) bag.ScaledPoint {
 		if _, _, isFloat := floatSideOf(itm); isFloat {
 			continue
 		}
+		if _, ok := itm.(blockInsert); ok {
+			continue
+		}
 		t, ok := itm.(*frontend.Text)
 		if !ok {
 			return 0

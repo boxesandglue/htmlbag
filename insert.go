@@ -29,6 +29,10 @@ const (
 	// body content and the footnote stack. No separator, no in-text
 	// marker. Same fit-or-ship semantics as InsertFloatTop.
 	InsertFloatBottom
+	// InsertPositioned: an element with position: absolute. It takes no
+	// room on the page and is painted at the coordinates in Positioned,
+	// above the body.
+	InsertPositioned
 )
 
 // Detection inputs for footnote inline elements.
@@ -82,9 +86,95 @@ type Insert struct {
 	Class  InsertClass
 	Number int
 	Body   *node.VList
+	// Positioned is the geometry of an InsertPositioned.
+	Positioned *PositionedInsert
 	// table is set for a footnote a table took out of a cell: the table
 	// commits it, so its marker in the cell's line is passed over.
 	table bool
+	// nested are the inserts inside Body: an absolutely positioned
+	// element in a float, for example. They go to the page with this one.
+	nested []*Insert
+	// placed is set once the insert is painted. A box built twice, such
+	// as a repeated table header, brings it along again.
+	placed bool
+}
+
+// newBodyInsert is an insert of class with body, taking along the inserts
+// marked inside body.
+func newBodyInsert(class InsertClass, body *node.VList) *Insert {
+	return &Insert{Class: class, Body: body, nested: insertsOnNode(body)}
+}
+
+// attrFlowInserts is the attribute of a block that brings inserts to the
+// page: the page floats and positioned elements that stand before it in the
+// flow. The page builder finds it at any depth, so the inserts go to the
+// page that holds the block, also inside a container that is placed whole.
+const attrFlowInserts = "_flowInserts"
+
+// blockInsert stands in a container's Items for a block-level page float or
+// positioned element whose body has been formatted already. The container
+// puts the insert on the block after it (attrFlowInserts). It stays in the
+// Items, so a rebuild of the container finds it again.
+type blockInsert struct {
+	ins *Insert
+}
+
+// addFlowInserts puts ins on the block or line n.
+func addFlowInserts(n node.Node, ins []*Insert) {
+	if len(ins) == 0 {
+		return
+	}
+	var attrs node.H
+	switch t := n.(type) {
+	case *node.VList:
+		if t.Attributes == nil {
+			t.Attributes = node.H{}
+		}
+		attrs = t.Attributes
+	case *node.HList:
+		if t.Attributes == nil {
+			t.Attributes = node.H{}
+		}
+		attrs = t.Attributes
+	default:
+		return
+	}
+	existing, _ := attrs[attrFlowInserts].([]*Insert)
+	attrs[attrFlowInserts] = append(slices.Clip(existing), ins...)
+}
+
+// flowInserts returns the inserts n carries in attrFlowInserts.
+func flowInserts(n node.Node) []*Insert {
+	var attrs node.H
+	switch t := n.(type) {
+	case *node.VList:
+		attrs = t.Attributes
+	case *node.HList:
+		attrs = t.Attributes
+	}
+	ins, _ := attrs[attrFlowInserts].([]*Insert)
+	return slices.Clip(ins)
+}
+
+// takeBlockInserts removes the blockInserts from the Items of a paragraph,
+// which FormatParagraph must not see, and returns their inserts and a func
+// that puts them back for a rebuild.
+func takeBlockInserts(te *frontend.Text) ([]*Insert, func()) {
+	var ins []*Insert
+	for _, itm := range te.Items {
+		if bi, ok := itm.(blockInsert); ok {
+			ins = append(ins, bi.ins)
+		}
+	}
+	if len(ins) == 0 {
+		return nil, func() {}
+	}
+	items := te.Items
+	te.Items = slices.DeleteFunc(slices.Clone(items), func(itm any) bool {
+		_, ok := itm.(blockInsert)
+		return ok
+	})
+	return ins, func() { te.Items = items }
 }
 
 // attrInsertMarker is the attribute of the marker node that a footnote call
@@ -111,10 +201,13 @@ func markedInserts(n node.Node, out []*Insert) []*Insert {
 			if ins, ok := t.Attributes[attrInsertMarker].(*Insert); ok && !ins.table {
 				out = append(out, ins)
 			}
+			out = append(out, flowInserts(t)...)
 			out = markedInserts(t.List, out)
 		case *node.VList:
 			if isTable(t) {
 				out = append(out, ownInserts(t)...)
+			} else {
+				out = append(out, flowInserts(t)...)
 			}
 			out = markedInserts(t.List, out)
 		}
@@ -132,6 +225,9 @@ func markedInserts(n node.Node, out []*Insert) []*Insert {
 type insertMarker struct {
 	Class InsertClass
 	Body  *frontend.Text
+	// block is set for a block-level float: it stands between blocks, not
+	// in a line.
+	block bool
 }
 
 // anchorMarker is a sentinel placed in frontend.Text.Items by
@@ -313,27 +409,25 @@ func (cb *CSSBuilder) extractFootnotesShallow(te *frontend.Text, footnoteWidth b
 }
 
 // extractFloatsShallow is the float-class counterpart of
-// extractFootnotesShallow: it finds direct float-class insertMarkers in
-// te.Items (no recursion), replaces them with empty placeholders, and
-// returns the formatted Inserts.
-func (cb *CSSBuilder) extractFloatsShallow(te *frontend.Text, floatWidth bag.ScaledPoint, class InsertClass) ([]*Insert, error) {
+// extractFootnotesShallow: it formats the direct block-level float-class
+// insertMarkers in te.Items (no recursion) and puts a blockInsert in their
+// place, which the block after it carries to the page.
+func (cb *CSSBuilder) extractFloatsShallow(te *frontend.Text, floatWidth bag.ScaledPoint, class InsertClass) error {
 	if te == nil {
-		return nil, nil
+		return nil
 	}
-	var ins []*Insert
 	for i, itm := range te.Items {
 		t, ok := itm.(insertMarker)
-		if !ok || t.Class != class {
+		if !ok || t.Class != class || !t.block {
 			continue
 		}
 		body, err := cb.CreateVlist(t.Body, floatWidth)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		te.Items[i] = frontend.NewText()
-		ins = append(ins, &Insert{Class: class, Body: body})
+		te.Items[i] = blockInsert{newBodyInsert(class, body)}
 	}
-	return ins, nil
+	return nil
 }
 
 // extractFootnotes walks te recursively (depth-first over Items, descending
@@ -587,8 +681,8 @@ func insertsOnNode(n node.Node) []*Insert {
 	return ins
 }
 
-// ownInserts returns the []*Insert stored in n.Attributes["inserts"], or nil
-// if absent or of unexpected type.
+// ownInserts returns the inserts stored on n itself, in
+// n.Attributes["inserts"] and attrFlowInserts, or nil.
 func ownInserts(n node.Node) []*Insert {
 	var attrs node.H
 	switch t := n.(type) {
@@ -598,7 +692,8 @@ func ownInserts(n node.Node) []*Insert {
 		attrs = t.Attributes
 	}
 	ins, _ := attrs["inserts"].([]*Insert)
-	return slices.Clip(ins)
+	flow, _ := attrs[attrFlowInserts].([]*Insert)
+	return append(slices.Clip(ins), flow...)
 }
 
 // hasBoxMarks reports whether vl carries a heading index, an anchor index or
@@ -698,10 +793,17 @@ func propagateAnchorIndices(from *node.VList, to node.Node) {
 // because they don't survive the page-builder's per-node attribute lookup.
 // Used in the unwrap loop of outputGroupNodes.
 func propagateInsertsAttr(from *node.VList, to node.Node) {
+	for _, key := range [...]string{"inserts", attrFlowInserts} {
+		propagateInsertsKey(from, to, key)
+	}
+}
+
+// propagateInsertsKey is propagateInsertsAttr for the inserts under key.
+func propagateInsertsKey(from *node.VList, to node.Node, key string) {
 	if from == nil || from.Attributes == nil || to == nil {
 		return
 	}
-	ins, ok := from.Attributes["inserts"].([]*Insert)
+	ins, ok := from.Attributes[key].([]*Insert)
 	if !ok || len(ins) == 0 {
 		return
 	}
@@ -713,20 +815,20 @@ func propagateInsertsAttr(from *node.VList, to node.Node) {
 			if t.Attributes == nil {
 				t.Attributes = node.H{}
 			}
-			if existing, ok := t.Attributes["inserts"].([]*Insert); ok {
-				t.Attributes["inserts"] = append(append([]*Insert{}, ins...), existing...)
+			if existing, ok := t.Attributes[key].([]*Insert); ok {
+				t.Attributes[key] = append(append([]*Insert{}, ins...), existing...)
 			} else {
-				t.Attributes["inserts"] = ins
+				t.Attributes[key] = ins
 			}
 			return
 		case *node.HList:
 			if t.Attributes == nil {
 				t.Attributes = node.H{}
 			}
-			if existing, ok := t.Attributes["inserts"].([]*Insert); ok {
-				t.Attributes["inserts"] = append(append([]*Insert{}, ins...), existing...)
+			if existing, ok := t.Attributes[key].([]*Insert); ok {
+				t.Attributes[key] = append(append([]*Insert{}, ins...), existing...)
 			} else {
-				t.Attributes["inserts"] = ins
+				t.Attributes[key] = ins
 			}
 			return
 		}
@@ -740,6 +842,9 @@ func (cb *CSSBuilder) commitInserts(ins []*Insert) {
 		return
 	}
 	for _, in := range ins {
+		if in.placed || slices.Contains(cb.pageInserts[in.Class], in) {
+			continue
+		}
 		cb.pageInserts[in.Class] = append(cb.pageInserts[in.Class], in)
 	}
 	cb.pageInsertHeight[InsertFloatTop] = cb.totalFloatTopHeight(cb.pageInserts[InsertFloatTop])
@@ -766,6 +871,8 @@ func (cb *CSSBuilder) insertsGrowth(ins []*Insert) bag.ScaledPoint {
 			total = cb.totalFloatTopHeight(all)
 		case InsertFloatBottom:
 			total = cb.totalFloatBottomHeight(all)
+		case InsertPositioned:
+			continue
 		default:
 			total = cb.totalFootnoteHeight(all)
 		}
@@ -864,7 +971,8 @@ func (cb *CSSBuilder) flushInsertsIn(reg region) error {
 	// top-floats → buffered body → positioned → bottom-floats →
 	// footnotes. Positioned items already carry resolved PDF
 	// coordinates, so paintPositionedItems just sorts and outputs.
-	cb.paintPositionedItems(reg.pageNum)
+	cb.paintPositionedItems(cb.pageInserts[InsertPositioned], reg.pageNum)
+	delete(cb.pageInserts, InsertPositioned)
 
 	// Bottom-floats first (they need pageInsertHeight[InsertFootnote] to
 	// know their floor), then footnotes.
@@ -888,6 +996,7 @@ func (cb *CSSBuilder) placeFloatTopInserts(area insertArea) error {
 	}
 	yTop := area.top
 	for i, fl := range fls {
+		fl.placed = true
 		cb.frontend.Doc.CurrentPage.OutputAt(area.left, yTop, fl.Body)
 		yTop -= fl.Body.Height + fl.Body.Depth
 		if i < len(fls)-1 {
@@ -917,6 +1026,7 @@ func (cb *CSSBuilder) placeFloatBottomInserts(area insertArea) error {
 	// Top of the bottom-float zone = bottom + footnoteHeight + stackHeight.
 	yTop := area.bottom + cb.pageInsertHeight[InsertFootnote] + cb.pageInsertHeight[InsertFloatBottom]
 	for i, fl := range fls {
+		fl.placed = true
 		cb.frontend.Doc.CurrentPage.OutputAt(area.left, yTop, fl.Body)
 		yTop -= fl.Body.Height + fl.Body.Depth
 		if i < len(fls)-1 {
@@ -976,18 +1086,21 @@ func (cb *CSSBuilder) totalFloatTopHeight(fls []*Insert) bag.ScaledPoint {
 // extractFloats walks te recursively, finds every insertMarker of the
 // given float class (InsertFloatTop or InsertFloatBottom), and:
 //
-//   - replaces the marker with an empty placeholder (no in-text glyph,
-//     unlike footnotes which become a superscript call)
+//   - replaces the marker with a placeholder without a glyph, unlike a
+//     footnote, which becomes a superscript call. With inLine, the
+//     placeholder carries an insert marker into the line that holds it, so
+//     the page builder commits the float with that line; a table, which
+//     commits the floats of its cells itself, passes false.
 //   - formats the marker's Body into a node.VList of width floatWidth
 //   - returns the resulting []*Insert in document order
 //
 // Returned inserts all have Class == class.
-func (cb *CSSBuilder) extractFloats(te *frontend.Text, floatWidth bag.ScaledPoint, class InsertClass) ([]*Insert, error) {
+func (cb *CSSBuilder) extractFloats(te *frontend.Text, floatWidth bag.ScaledPoint, class InsertClass, inLine bool) ([]*Insert, error) {
 	if te == nil {
 		return nil, nil
 	}
 	var ins []*Insert
-	if err := cb.extractFloatsInto(te, floatWidth, class, &ins); err != nil {
+	if err := cb.extractFloatsInto(te, floatWidth, class, inLine, &ins); err != nil {
 		return nil, err
 	}
 	return ins, nil
@@ -1003,7 +1116,7 @@ func (cb *CSSBuilder) extractFloats(te *frontend.Text, floatWidth bag.ScaledPoin
 // lists, etc. — when the source was a `<div style="float: ...">` rather
 // than an inline `<span style="float: ...">`. CreateVlist handles both
 // shapes correctly.
-func (cb *CSSBuilder) extractFloatsInto(te *frontend.Text, floatWidth bag.ScaledPoint, class InsertClass, out *[]*Insert) error {
+func (cb *CSSBuilder) extractFloatsInto(te *frontend.Text, floatWidth bag.ScaledPoint, class InsertClass, inLine bool, out *[]*Insert) error {
 	for i, itm := range te.Items {
 		switch t := itm.(type) {
 		case insertMarker:
@@ -1014,11 +1127,18 @@ func (cb *CSSBuilder) extractFloatsInto(te *frontend.Text, floatWidth bag.Scaled
 			if err != nil {
 				return err
 			}
-			te.Items[i] = frontend.NewText()
-			*out = append(*out, &Insert{Class: class, Body: body})
+			fl := newBodyInsert(class, body)
+			placeholder := frontend.NewText()
+			if inLine {
+				// As a footnote call does, the placeholder carries the
+				// float into the line that holds it.
+				placeholder.Items = append(placeholder.Items, newInsertMarker(fl))
+			}
+			te.Items[i] = placeholder
+			*out = append(*out, fl)
 
 		case *frontend.Text:
-			if err := cb.extractFloatsInto(t, floatWidth, class, out); err != nil {
+			if err := cb.extractFloatsInto(t, floatWidth, class, inLine, out); err != nil {
 				return err
 			}
 		}
@@ -1041,6 +1161,7 @@ func (cb *CSSBuilder) placeFootnoteInserts(area insertArea) error {
 	cb.frontend.Doc.CurrentPage.OutputAt(area.left, yTop, sep)
 	yTop -= cb.FootnoteSeparatorHeight
 	for i, fn := range fns {
+		fn.placed = true
 		cb.frontend.Doc.CurrentPage.OutputAt(area.left, yTop, fn.Body)
 		yTop -= fn.Body.Height + fn.Body.Depth
 		if i < len(fns)-1 {

@@ -384,16 +384,9 @@ type CSSBuilder struct {
 	// but static; primed by NewPage() with the page-box entry so
 	// the initial containing block is always available.
 	positioningContext []positioningContext
-	// positionedItems collects PositionedInsert entries for the
-	// current page. Filled by handlePositioned when an out-of-flow
-	// `position: absolute` element is encountered; drained and
-	// painted by paintPositionedItems from inside flushInserts
-	// (after the buffered body, before bottom-floats — see CSS 2.1
-	// App. E painting order). Kept as a parallel buffer (not in
-	// pageInserts) because positioned items carry resolved pixel
-	// coordinates and must not influence pageInsertHeight or the
-	// flow's trial-fit calculations.
-	positionedItems []*PositionedInsert
+	// positionedCount numbers the elements with position: absolute in
+	// document order, the tiebreaker of their painting order.
+	positionedCount int
 	// runningElements holds the body Text of every element removed from
 	// the normal flow via `position: running(name)` (CSS GCPM running
 	// elements), keyed by name. Filled during HTMLNodeToText; consumed by
@@ -1433,6 +1426,8 @@ func textBreakBefore(t *frontend.Text, forced func(any) string) string {
 				if strings.TrimSpace(v) != "" {
 					break items
 				}
+			case blockInsert:
+				// Out of flow, it does not stand before the first block.
 			default:
 				break items
 			}
@@ -1472,7 +1467,7 @@ func splitTextAtPageBreaks(body *frontend.Text, forced func(any) string) [][]any
 // rebuild: they were recorded (headings/anchors) or extracted (inserts) on
 // the first build and cannot be re-created by the rebuild, whose Text tree
 // has already been consumed once.
-var reflowCarryKeys = []string{"_heading_idx", "_anchor_idx", "_anchor_indices", "inserts"}
+var reflowCarryKeys = []string{"_heading_idx", "_anchor_idx", "_anchor_indices", "inserts", attrFlowInserts}
 
 // stampGroupItemIndices marks each direct VList child of a group vlist with
 // the index of the wrapper item that produced it. buildVlistInternal's box
@@ -1931,13 +1926,7 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 					// Commit the table's own inserts (typically footnotes
 					// from cells) to the page that holds the table's last
 					// rows; they paint at the next flushInserts.
-					if len(tableIncoming) > 0 {
-						for _, ins := range tableIncoming {
-							cb.pageInserts[ins.Class] = append(cb.pageInserts[ins.Class], ins)
-						}
-						cb.pageInsertHeight[InsertFloatTop] = cb.totalFloatTopHeight(cb.pageInserts[InsertFloatTop])
-						cb.pageInsertHeight[InsertFootnote] = cb.totalFootnoteHeight(cb.pageInserts[InsertFootnote])
-					}
+					cb.commitInserts(tableIncoming)
 					// Siblings after the table continue on the table's
 					// last page. The body buffer paints from the top of the
 					// content area at flushInserts, so buffer a spacer
@@ -2105,14 +2094,7 @@ func (cb *CSSBuilder) outputGroupNodes(vl *node.VList, fc *flowCursor) (int, map
 			h = vlistNodeHeight(cur)
 		}
 
-		if len(incoming) > 0 {
-			for _, ins := range incoming {
-				cb.pageInserts[ins.Class] = append(cb.pageInserts[ins.Class], ins)
-			}
-			cb.pageInsertHeight[InsertFloatTop] = cb.totalFloatTopHeight(cb.pageInserts[InsertFloatTop])
-			cb.pageInsertHeight[InsertFloatBottom] = cb.totalFloatBottomHeight(cb.pageInserts[InsertFloatBottom])
-			cb.pageInsertHeight[InsertFootnote] = cb.totalFootnoteHeight(cb.pageInserts[InsertFootnote])
-		}
+		cb.commitInserts(incoming)
 
 		snapped := fc.snapBlock(cb, cur)
 		cur.SetPrev(nil)

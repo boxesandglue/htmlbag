@@ -10,10 +10,10 @@ import (
 )
 
 // PositionedInsert is one CSS-positioned element fully resolved to PDF
-// page coordinates. Stored in cb.positionedItems for the current page;
-// painted in flushInserts between the buffered body and the bottom-
-// floats so positioned content overlays in-flow content per CSS 2.1
-// Appendix E.
+// page coordinates. An Insert of class InsertPositioned carries it to the
+// page that holds its place in the flow; flushInserts paints it between the
+// buffered body and the bottom-floats so positioned content overlays
+// in-flow content per CSS 2.1 Appendix E.
 //
 // X/Y is the PDF top-left anchor expected by Page.OutputAt (y measured
 // from the page bottom upward). Width/Height are the resolved content
@@ -145,9 +145,10 @@ func (cb *CSSBuilder) resolvePositionedRect(styles *FormattingStyles) positionin
 
 // handlePositioned takes an HTMLItem with position: absolute, resolves
 // its geometry against the current containing block, formats the body
-// into a VList, and appends a PositionedInsert to cb.positionedItems
-// for painting at flush time. The element is out of flow — the caller
-// must NOT add anything to its parent's Items list for this child.
+// into a VList, and returns it as an Insert of class InsertPositioned.
+// The element is out of flow: the caller puts the insert in a blockInsert
+// among its parent's Items, which takes no room and brings the element to
+// the page that holds the block after it.
 //
 // The containing-block stack is pushed with the element's own
 // resolved rectangle for the duration of the recursive Output() call
@@ -156,7 +157,7 @@ func (cb *CSSBuilder) resolvePositionedRect(styles *FormattingStyles) positionin
 // override) since the body's natural height is not yet known —
 // percentage heights on grand-descendants resolve to 0 in that case,
 // which is the documented v1 limitation.
-func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *frontend.Document, anchorPages map[string]int) error {
+func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *frontend.Document, anchorPages map[string]int) (*Insert, error) {
 	// HTMLToText runs before OutputPagesFromText calls InitPage, so
 	// in the HTML pipeline the page dimensions are still zero-valued
 	// at marker-emit time. PageSize() is idempotent and primes
@@ -164,14 +165,14 @@ func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *front
 	// this call the initial containing block resolves to an empty
 	// rectangle and offsets land off-page.
 	if _, err := cb.PageSize(); err != nil {
-		return err
+		return nil, err
 	}
 	// Probe the styles without polluting the visible stack: clone the
 	// current top, apply, throw away. We push the real styles below
 	// via Output()'s own machinery.
 	probe := ss.CurrentStyle().Clone()
 	if err := StylesToStyles(probe, item.Styles, df, ss.CurrentStyle().Fontsize); err != nil {
-		return err
+		return nil, err
 	}
 	rect := cb.resolvePositionedRect(probe)
 	// Push CB so nested positioned descendants resolve against this
@@ -186,11 +187,11 @@ func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *front
 	bodyText, err := Output(cb, item, ss, df, anchorPages)
 	cb.popPositioningContext()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body, err := cb.CreateVlist(bodyText, rect.width)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// Natural height = body height + depth. If an explicit height
 	// was set (via `height:` or via top+bottom offsets), keep that;
@@ -216,19 +217,21 @@ func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *front
 	if probe.zIndex != nil {
 		z = *probe.zIndex
 	}
-	cb.positionedItems = append(cb.positionedItems, &PositionedInsert{
+	ins := newBodyInsert(InsertPositioned, body)
+	ins.Positioned = &PositionedInsert{
 		Body:        body,
 		X:           rect.x,
 		Y:           rect.y,
 		Width:       rect.width,
 		Height:      height,
 		ZIndex:      z,
-		SourceOrder: len(cb.positionedItems),
-	})
-	return nil
+		SourceOrder: cb.positionedCount,
+	}
+	cb.positionedCount++
+	return ins, nil
 }
 
-// paintPositionedItems sorts the page's pending positioned inserts by
+// paintPositionedItems sorts the page's positioned inserts ins by
 // z-index (then source order as tiebreaker) and paints them on the
 // current page. CSS 2.1 Appendix E: positioned descendants paint
 // above in-flow non-positioned descendants and floats, so the caller
@@ -237,22 +240,26 @@ func (cb *CSSBuilder) handlePositioned(item *HTMLItem, ss StylesStack, df *front
 // The headings, ids and named strings inside a positioned element take
 // pageNum, the page it is painted on; they count after the body of the
 // page, so string(name, first) prefers an assignment in the flow.
-func (cb *CSSBuilder) paintPositionedItems(pageNum int) {
-	if len(cb.positionedItems) == 0 {
+func (cb *CSSBuilder) paintPositionedItems(ins []*Insert, pageNum int) {
+	if len(ins) == 0 {
 		return
 	}
-	sort.SliceStable(cb.positionedItems, func(i, j int) bool {
-		a, b := cb.positionedItems[i], cb.positionedItems[j]
+	items := make([]*PositionedInsert, 0, len(ins))
+	for _, in := range ins {
+		in.placed = true
+		items = append(items, in.Positioned)
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
 		if a.ZIndex != b.ZIndex {
 			return a.ZIndex < b.ZIndex
 		}
 		return a.SourceOrder < b.SourceOrder
 	})
-	for _, pi := range cb.positionedItems {
+	for _, pi := range items {
 		cb.frontend.Doc.CurrentPage.OutputAt(pi.X, pi.Y, pi.Body)
 		cb.recordMarks(pi.Body, pageNum, pi.Y, false)
 	}
-	cb.positionedItems = nil
 }
 
 // positioningContext represents one entry in the CSS containing-block

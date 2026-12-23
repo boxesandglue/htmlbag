@@ -3,6 +3,7 @@ package htmlbag
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/boxesandglue/boxesandglue/backend/bag"
 	"github.com/boxesandglue/boxesandglue/backend/document"
@@ -235,15 +236,12 @@ func (cb *CSSBuilder) restorePageState(s pageState) {
 	cb.pageInserts, cb.pageInsertHeight = s.inserts, s.insertsHgt
 }
 
-// dropPageLevelContent drops the positioned and running elements HTMLToText
-// took out of the flow: they belong to a page, which FlowText does not make.
+// dropPageLevelContent drops the running elements HTMLToText took out of the
+// flow: they belong to a page, which FlowText does not make. Positioned
+// elements travel in the flow and are dropped there (pageLevel).
 // Of the running elements, only those the last HTMLToText added go: a name
 // an earlier Text captured first keeps serving that Text's pages.
 func (cb *CSSBuilder) dropPageLevelContent() {
-	if n := len(cb.positionedItems); n > 0 {
-		bag.Logger.Warn("FlowText does not support position: absolute or fixed, dropping the elements", "count", n)
-		cb.positionedItems = nil
-	}
 	if n := len(cb.textRunning); n > 0 {
 		bag.Logger.Warn("FlowText does not support running elements, dropping them", "count", n)
 		for name, added := range cb.textRunning {
@@ -1039,12 +1037,30 @@ func (fc *flowCursor) marginBefore(cb *CSSBuilder, cur node.Node) node.Node {
 // insertsOn is insertsOnNode, less the page-level inserts a caller's region
 // does not take.
 func (fc *flowCursor) insertsOn(n node.Node) []*Insert {
-	return fc.pageLevel(insertsOnNode(n))
+	return fc.pageLevel(pending(insertsOnNode(n)))
 }
 
 // ownInsertsOn is insertsOn without the footnotes marked in n's lines.
 func (fc *flowCursor) ownInsertsOn(n node.Node) []*Insert {
-	return fc.pageLevel(ownInserts(n))
+	return fc.pageLevel(pending(ownInserts(n)))
+}
+
+// pending is ins with the inserts nested in them, less those painted
+// already.
+func pending(ins []*Insert) []*Insert {
+	var out []*Insert
+	var add func(ins []*Insert)
+	add = func(ins []*Insert) {
+		for _, in := range ins {
+			if in.placed || slices.Contains(out, in) {
+				continue
+			}
+			out = append(out, in)
+			add(in.nested)
+		}
+	}
+	add(ins)
+	return out
 }
 
 // insertsIn is insertsOn for every node of nodes.
@@ -1080,6 +1096,8 @@ func (fc *flowCursor) pageLevel(ins []*Insert) []*Insert {
 			what = "float: top"
 		case InsertFloatBottom:
 			what = "float: bottom"
+		case InsertPositioned:
+			what = "position: absolute"
 		}
 		bag.Logger.Warn("FlowText does not support " + what + ", dropping it")
 	}
