@@ -33,6 +33,10 @@ const (
 	// room on the page and is painted at the coordinates in Positioned,
 	// above the body.
 	InsertPositioned
+	// InsertRunning: an element with position: running(name). It takes no
+	// room and is not painted: the page it comes to records it for the
+	// page margin boxes that show element(name).
+	InsertRunning
 )
 
 // Detection inputs for footnote inline elements.
@@ -88,6 +92,8 @@ type Insert struct {
 	Body   *node.VList
 	// Positioned is the geometry of an InsertPositioned.
 	Positioned *PositionedInsert
+	// running is the element of an InsertRunning.
+	running *runningElement
 	// table is set for a footnote a table took out of a cell: the table
 	// commits it, so its marker in the cell's line is passed over.
 	table bool
@@ -600,6 +606,7 @@ func (cb *CSSBuilder) recordMarks(box *node.VList, pageNum int, top bag.ScaledPo
 			return
 		}
 		cb.markAtPageTop = first && y == top
+		cb.recordRunningOn(attrs, pageNum)
 		if idx, ok := attrs["_heading_idx"].(int); ok {
 			cb.recordHeading(idx, pageNum, y, seen)
 		}
@@ -900,7 +907,7 @@ func (cb *CSSBuilder) insertsGrowth(ins []*Insert) bag.ScaledPoint {
 			total = cb.totalFloatTopHeight(all)
 		case InsertFloatBottom:
 			total = cb.totalFloatBottomHeight(all)
-		case InsertPositioned:
+		case InsertPositioned, InsertRunning:
 			continue
 		default:
 			total = cb.totalFootnoteHeight(all)
@@ -1002,6 +1009,8 @@ func (cb *CSSBuilder) flushInsertsIn(reg region) error {
 	// coordinates, so paintPositionedItems just sorts and outputs.
 	cb.paintPositionedItems(cb.pageInserts[InsertPositioned], reg.pageNum)
 	delete(cb.pageInserts, InsertPositioned)
+	// The running elements that came to the page serve its margin boxes.
+	cb.recordRunningRest(reg.pageNum)
 
 	// Bottom-floats first (they need pageInsertHeight[InsertFootnote] to
 	// know their floor), then footnotes.

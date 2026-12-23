@@ -585,6 +585,11 @@ func (cb *CSSBuilder) buildTD(te *frontend.Text, row *frontend.TableRow, isHeade
 	var anchors []int
 	for _, itm := range te.Items {
 		switch t := itm.(type) {
+		case blockInsert:
+			// A positioned or running element among the blocks of the
+			// cell: the table brings it to the page of its last rows, as
+			// it does the footnotes of its cells.
+			cb.tableInserts = append(cb.tableInserts, t.ins)
 		case *frontend.Text:
 			// A placeholder among the cell's contents stands for a
 			// pre-rendered VList, set in its place.

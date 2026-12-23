@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,5 +196,174 @@ func TestRunningElementUntagged(t *testing.T) {
 	// content.
 	if n := regexp.MustCompile(`<</MCID \d+>> BDC`).FindAllStringIndex(pdf, -1); len(n) != 2 {
 		t.Errorf("%d marked content sequences with an MCID, want 2 for the heading and the paragraph", len(n))
+	}
+}
+
+// runningHeadCSS shows the running element head in the top margin box with
+// position pos.
+func runningHeadCSS(pos string) string {
+	return `@page { size: a6; margin: 2cm 1cm; @top-center { content: element(head` + pos + `) } }
+.head { position: running(head) }
+p { margin: 0 }`
+}
+
+// shortParagraphs are n paragraphs of text that names no running head.
+func shortParagraphs(n int) string {
+	return strings.Repeat("<p>Filler text</p>\n", n)
+}
+
+// headsOnPages returns for each page which of the names it shows, "" for
+// none, "?" for more than one.
+func headsOnPages(pages []*document.Page, names ...string) []string {
+	var out []string
+	for _, pg := range pages {
+		txt := pageText(pg)
+		got := ""
+		for _, n := range names {
+			if strings.Contains(txt, n) {
+				if got != "" {
+					got = "?"
+					break
+				}
+				got = n
+			}
+		}
+		out = append(out, got)
+	}
+	return out
+}
+
+// A running element comes to the page that holds its place in the flow: each
+// page shows the one assigned on it, else the last one before it (#143).
+func TestRunningElementPerPage(t *testing.T) {
+	html := `<html><body>
+<div class="head">Report <span style="color: red">HeadOne</span></div>
+` + shortParagraphs(40) + `
+<div class="head">Report <span style="color: red">HeadTwo</span></div>
+<p style="break-before: page">StartTwo</p>
+` + shortParagraphs(40) + `</body></html>`
+	pages := renderHTMLPages(t, runningHeadCSS(""), html)
+	two := pageOf(pages, "StartTwo")
+	if two < 2 || two >= len(pages) {
+		t.Fatalf("chapter two starts on page %d of %d, want a page in between", two, len(pages))
+	}
+	for i, got := range headsOnPages(pages, "HeadOne", "HeadTwo") {
+		want := "HeadOne"
+		if i+1 >= two {
+			want = "HeadTwo"
+		}
+		if got != want {
+			t.Errorf("page %d shows %q, want %q", i+1, got, want)
+		}
+	}
+}
+
+// element(name, position) chooses among the running elements of a page as
+// string(name, position) does among named strings. Page 1 has none, page 2
+// HeadOne at its top and HeadTwo below it, page 3 none.
+func TestRunningElementPositions(t *testing.T) {
+	html := `<html><body>` + shortParagraphs(3) + `
+<div class="head">HeadOne</div>
+<p style="break-before: page">Chapter</p>` + shortParagraphs(3) + `
+<div class="head">HeadTwo</div>` + shortParagraphs(3) + `
+<p style="break-before: page">Last</p>
+</body></html>`
+	cases := []struct {
+		pos  string
+		want []string
+	}{
+		{"", []string{"", "HeadOne", "HeadTwo"}},
+		{", first", []string{"", "HeadOne", "HeadTwo"}},
+		{", start", []string{"", "HeadOne", "HeadTwo"}},
+		{", last", []string{"", "HeadTwo", "HeadTwo"}},
+		{", first-except", []string{"", "", "HeadTwo"}},
+	}
+	for _, c := range cases {
+		t.Run(strings.TrimPrefix(c.pos, ", "), func(t *testing.T) {
+			pages := renderHTMLPages(t, runningHeadCSS(c.pos), html)
+			got := headsOnPages(pages, "HeadOne", "HeadTwo")
+			if !slices.Equal(got, c.want) {
+				t.Errorf("pages show %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// start shows the entry value on a page whose first running element is not
+// at its very top.
+func TestRunningElementStartNotAtTop(t *testing.T) {
+	html := `<html><body><div class="head">HeadOne</div>` + shortParagraphs(3) + `
+<p style="break-before: page">Chapter</p>` + shortParagraphs(2) + `
+<div class="head">HeadTwo</div>` + shortParagraphs(2) + `</body></html>`
+	pages := renderHTMLPages(t, runningHeadCSS(", start"), html)
+	if got, want := headsOnPages(pages, "HeadOne", "HeadTwo"), []string{"HeadOne", "HeadOne"}; !slices.Equal(got, want) {
+		t.Errorf("pages show %q, want %q", got, want)
+	}
+}
+
+// A running element inside a paragraph comes to the page of its line, and one
+// that is the only child of a container to the page of the container, which
+// stands before the break here.
+func TestRunningElementInlineAndInContainer(t *testing.T) {
+	html := `<html><body>
+<h1>Chapter one <span class="head">HeadOne</span></h1>` + shortParagraphs(3) + `
+<h1 style="break-before: page">Chapter two <span class="head">HeadTwo</span></h1>` + shortParagraphs(3) + `
+<section><div class="head">HeadThree</div></section>
+<p style="break-before: page">Three</p>` + shortParagraphs(3) + `</body></html>`
+	pages := renderHTMLPages(t, runningHeadCSS(""), html)
+	got := headsOnPages(pages, "HeadOne", "HeadTwo", "HeadThree")
+	if want := []string{"HeadOne", "HeadTwo", "HeadThree"}; !slices.Equal(got, want) {
+		t.Errorf("pages show %q, want %q", got, want)
+	}
+	for i, pg := range pages {
+		if n := strings.Count(pageText(pg), "Head"); n != 1 {
+			t.Errorf("page %d shows a running head %d times, want once", i+1, n)
+		}
+	}
+	pages = renderHTMLPages(t, runningHeadCSS(", last"), html)
+	got = headsOnPages(pages, "HeadOne", "HeadTwo", "HeadThree")
+	if want := []string{"HeadOne", "HeadThree", "HeadThree"}; !slices.Equal(got, want) {
+		t.Errorf("with last, pages show %q, want %q", got, want)
+	}
+}
+
+// A running element and a positioned element in a table cell, directly among
+// its blocks or inside one, come with the table to its page. Among the
+// blocks of a cell they reached the table builder, which stopped.
+func TestRunningElementInTableCell(t *testing.T) {
+	for _, cell := range []string{
+		`cell<div class="head">HeadT</div><div class="abs">AbsT</div>`,
+		`<div>cell<div class="head">HeadT</div><div class="abs">AbsT</div></div>`,
+	} {
+		html := `<html><body><table><tr><td>` + cell + `</td></tr></table>
+<p style="break-before: page">Next</p><div class="head">HeadEnd</div></body></html>`
+		pages := renderHTMLPages(t, runningHeadCSS(", last")+`.abs { position: absolute; top: 3cm; left: 1cm; width: 3cm }`, html)
+		if got, want := headsOnPages(pages, "HeadT", "HeadEnd"), []string{"HeadT", "HeadEnd"}; !slices.Equal(got, want) {
+			t.Errorf("%s: pages show %q, want %q", cell, got, want)
+		}
+		if p := pageOf(pages, "AbsT"); p != 1 {
+			t.Errorf("%s: positioned element on page %d, want 1", cell, p)
+		}
+	}
+}
+
+// A running element or positioned element at the start of a body whose child
+// is set in columns stood alone before the first block, which spans the
+// columns, and went to no page.
+func TestRunningElementBeforeSpanner(t *testing.T) {
+	html := `<html><body><div class="head">HeadOne</div><div class="abs">AbsOne</div><h1>Title</h1>
+<div class="cols">` + shortParagraphs(120) + `</div></body></html>`
+	css := runningHeadCSS("") + `.cols { column-count: 2 } .abs { position: absolute; top: 3cm; left: 1cm; width: 3cm }`
+	pages := renderHTMLPages(t, css, html)
+	if len(pages) < 2 {
+		t.Fatalf("got %d pages, want at least 2", len(pages))
+	}
+	for i, got := range headsOnPages(pages, "HeadOne") {
+		if got != "HeadOne" {
+			t.Errorf("page %d shows %q, want HeadOne", i+1, got)
+		}
+	}
+	if p := pageOf(pages, "AbsOne"); p != 1 {
+		t.Errorf("positioned element on page %d, want 1", p)
 	}
 }

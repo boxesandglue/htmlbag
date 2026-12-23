@@ -60,24 +60,25 @@ func runningElementName(item *HTMLItem) string {
 	return stringValue(args)
 }
 
-// captureRunningElement formats nothing and paints nothing: it stores the
-// element's body Text under its running-element name so BeforeShipout can
-// place it into a page margin box on every page. Like handlePositioned,
-// the element is out of flow, so the caller must not add anything to the
-// parent's Items for this child. The first occurrence of a name wins.
-func (cb *CSSBuilder) captureRunningElement(name string, item *HTMLItem, ss StylesStack, df *frontend.Document, anchorPages map[string]int) error {
+// runningElement is an element with position: running(name), its body Text
+// set anew in each page margin box that shows it.
+type runningElement struct {
+	name string
+	body *frontend.Text
+}
+
+// captureRunningElement formats nothing and paints nothing: it returns the
+// element as an insert of class InsertRunning, which takes no room. Like
+// handlePositioned, the element is out of flow; the caller puts the insert
+// in a blockInsert among its parent's Items, or its marker in the line, so
+// that the element comes to the page that holds its place in the flow. That
+// page records it for the page margin boxes with content: element(name).
+func (cb *CSSBuilder) captureRunningElement(name string, item *HTMLItem, ss StylesStack, df *frontend.Document, anchorPages map[string]int) (*Insert, error) {
 	body, err := Output(cb, item, ss, df, anchorPages)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, had := cb.runningElements[name]
-	if !had {
-		cb.runningElements[name] = body
-	}
-	if cb.textRunning != nil {
-		cb.textRunning[name] = cb.textRunning[name] || !had
-	}
-	return nil
+	return &Insert{Class: InsertRunning, running: &runningElement{name: name, body: body}}, nil
 }
 
 // resolvePositionedRect runs the simplified CSS 2.1 §10.3.7 /

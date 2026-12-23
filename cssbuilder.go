@@ -387,17 +387,8 @@ type CSSBuilder struct {
 	// positionedCount numbers the elements with position: absolute in
 	// document order, the tiebreaker of their painting order.
 	positionedCount int
-	// runningElements holds the body Text of every element removed from
-	// the normal flow via `position: running(name)` (CSS GCPM running
-	// elements), keyed by name. Filled during HTMLNodeToText; consumed by
-	// BeforeShipout when a page margin box declares
-	// `content: element(name)`. The Text is re-formatted per page at the
-	// margin box width (Mknodes/FormatParagraph are idempotent), so the
-	// same footer can repeat on every page. When the same name is
-	// captured more than once, the first occurrence wins (GCPM `first`).
-	runningElements map[string]*frontend.Text
-	// pageStrings holds the string-set assignments by page number, in the
-	// order of the document.
+	// pageStrings holds the string-set assignments and the running elements
+	// by page number, in the order of the document.
 	pageStrings map[int][]pageString
 	// markAtPageTop tells recordStrings that the mark being recorded sits at
 	// the very top of its page.
@@ -417,9 +408,6 @@ type CSSBuilder struct {
 	// pageStartObjects is the number of objects on the current page when it
 	// started, to tell a page that nothing has landed on yet.
 	pageStartObjects int
-	// textRunning holds the running-element names the last HTMLNodeToText met,
-	// true for those it added to runningElements, for FlowText to drop.
-	textRunning map[string]bool
 	// fragLines holds widows and orphans off the Settings: they inherit to
 	// every block, and a private setting would have to be stripped on each
 	// path that hands a Text to FormatParagraph (cells, footnotes, floats).
@@ -474,7 +462,6 @@ func New(fd *frontend.Document, c *CSS) (*CSSBuilder, error) {
 		Counters:                map[string]int{},
 		PendingVLists:           map[string]*node.VList{},
 		pageInserts:             map[InsertClass][]*Insert{},
-		runningElements:         map[string]*frontend.Text{},
 		pageInsertHeight:        map[InsertClass]bag.ScaledPoint{},
 		FootnoteSeparatorHeight: defaultFootnoteSeparatorHeight,
 		FootnoteSeparatorSkip:   defaultFootnoteSeparatorSkip,
@@ -1448,10 +1435,14 @@ func splitTextAtPageBreaks(body *frontend.Text, forced func(any) string) [][]any
 	for _, itm := range body.Items {
 		if t, ok := itm.(*frontend.Text); ok {
 			if pbb, ok := t.Settings[frontend.SettingPageBreakBefore]; ok && forced(pbb) != "" {
+				// The running elements just before the break name what
+				// follows it: they go with the block after the break.
+				var running []any
+				current, running = splitTrailingRunning(current)
 				if len(current) > 0 {
 					groups = append(groups, current)
 				}
-				current = []any{itm}
+				current = append(running, itm)
 				continue
 			}
 		}
@@ -1461,6 +1452,34 @@ func splitTextAtPageBreaks(body *frontend.Text, forced func(any) string) [][]any
 		groups = append(groups, current)
 	}
 	return groups
+}
+
+// splitTrailingRunning splits the running elements off the end of items,
+// passing over whitespace between them.
+func splitTrailingRunning(items []any) (rest, running []any) {
+	cut := len(items)
+	for i := len(items) - 1; i >= 0; i-- {
+		if bi, ok := items[i].(blockInsert); ok && bi.ins.Class == InsertRunning {
+			cut = i
+			continue
+		}
+		if t, ok := items[i].(*frontend.Text); ok && isWhitespaceOnly(t) {
+			continue
+		}
+		if s, ok := items[i].(string); ok && strings.TrimSpace(s) == "" {
+			continue
+		}
+		break
+	}
+	var kept []any
+	for _, itm := range items[cut:] {
+		if bi, ok := itm.(blockInsert); ok && bi.ins.Class == InsertRunning {
+			running = append(running, itm)
+		} else {
+			kept = append(kept, itm)
+		}
+	}
+	return append(items[:cut:cut], kept...), running
 }
 
 // reflowCarryKeys are the node attributes that must survive a width-change

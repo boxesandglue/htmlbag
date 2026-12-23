@@ -375,12 +375,12 @@ func TestParseContentValue_Element(t *testing.T) {
 		{
 			name: "element()",
 			in:   `element(pagefooter)`,
-			want: []ContentToken{{Type: ContentElement, Value: "pagefooter"}},
+			want: []ContentToken{{Type: ContentElement, Value: "pagefooter", Position: "first"}},
 		},
 		{
 			name: "element() with occurrence keyword",
-			in:   `element(pagefooter, first)`,
-			want: []ContentToken{{Type: ContentElement, Value: "pagefooter"}},
+			in:   `element(pagefooter, last)`,
+			want: []ContentToken{{Type: ContentElement, Value: "pagefooter", Position: "last"}},
 		},
 	}
 	for _, tc := range cases {

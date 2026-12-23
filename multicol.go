@@ -88,13 +88,21 @@ func (cb *CSSBuilder) markSpanner(itm any) {
 
 // splitAtSpanners splits the groups of a multi-column flow before and after
 // every item that spans the columns, and reports for every group whether it
-// is such a spanner. Loose items go with the item before them.
+// is such a spanner. Loose items go with the item before them, those at the
+// start of a group, such as a running element, with the item after them:
+// alone, they had no block to come to a page with.
 func (cb *CSSBuilder) splitAtSpanners(groups [][]any) ([][]any, []bool) {
 	var out [][]any
 	var spans []bool
 	for _, g := range groups {
 		start := 0
-		span := cb.isSpanner(g[0])
+		span := false
+		for _, itm := range g {
+			if _, ok := itm.(*frontend.Text); ok {
+				span = cb.isSpanner(itm)
+				break
+			}
+		}
 		for k := 1; k < len(g); k++ {
 			t, ok := g[k].(*frontend.Text)
 			if !ok || cb.spanners[t] == span {

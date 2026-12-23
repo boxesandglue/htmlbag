@@ -68,9 +68,8 @@ const (
 	// ContentElement is an element(name) function call (CSS GCPM running
 	// elements). Valid only in @page margin boxes: it places the running
 	// element that was removed from the normal flow via
-	// `position: running(name)`. Value holds the running element name.
-	// The optional keyword argument (first | start | last | first-except)
-	// is not modelled; the first occurrence in the document is used.
+	// `position: running(name)`. Value holds the running element name,
+	// Position the keyword (first | start | last | first-except).
 	ContentElement
 	// ContentNamedString is a string(name [, first|start|last|first-except])
 	// function call (CSS GCPM named strings), for page margin boxes. Value
@@ -86,7 +85,7 @@ type ContentToken struct {
 	Type      ContentTokenType
 	Value     string // string literal, counter name, or target-text content-type
 	Separator string // counters() / target-counters() separator
-	// Position is the keyword of a ContentNamedString.
+	// Position is the keyword of a ContentNamedString or ContentElement.
 	Position string
 	// Style is the counter style of counter(), counters() and the target-*
 	// counters: "lower-roman", "upper-alpha", ... Empty means decimal.
@@ -271,17 +270,21 @@ func parseContentTokens(ts tokenstream) []ContentToken {
 				}
 			} else if tok.Value == "element" {
 				// element(name [, first|start|last|first-except]):
-				// CSS GCPM running element placement. Only the name is
-				// consumed; the optional occurrence keyword is skipped.
-				i++
-				for i < len(ts) && ts[i].Type == scanner.S {
-					i++
+				// CSS GCPM running element placement, chosen per page
+				// as string() is.
+				et := ContentToken{Type: ContentElement, Position: "first"}
+				for i++; i < len(ts) && !(ts[i].Type == scanner.Delim && ts[i].Value == ")"); i++ {
+					if ts[i].Type != scanner.Ident {
+						continue
+					}
+					if et.Value == "" {
+						et.Value = ts[i].Value
+					} else {
+						et.Position = ts[i].Value
+					}
 				}
-				if i < len(ts) && ts[i].Type == scanner.Ident {
-					tokens = append(tokens, ContentToken{Type: ContentElement, Value: ts[i].Value})
-				}
-				for i < len(ts) && !(ts[i].Type == scanner.Delim && ts[i].Value == ")") {
-					i++
+				if et.Value != "" {
+					tokens = append(tokens, et)
 				}
 			} else if tok.Value == "string" {
 				// string(name [, first|start|last|first-except]): CSS GCPM

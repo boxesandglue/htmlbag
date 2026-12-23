@@ -194,15 +194,15 @@ func firstContentURL(tokens []ContentToken) string {
 	return ""
 }
 
-// firstContentElement returns the running element name from the first
-// ContentElement token (CSS GCPM `content: element(name)`), or "".
-func firstContentElement(tokens []ContentToken) string {
+// firstContentElement returns the first ContentElement token (CSS GCPM
+// `content: element(name)`), or false.
+func firstContentElement(tokens []ContentToken) (ContentToken, bool) {
 	for _, tok := range tokens {
 		if tok.Type == ContentElement {
-			return tok.Value
+			return tok, true
 		}
 	}
-	return ""
+	return ContentToken{}, false
 }
 
 // BeforeShipout should be called when placing a CSS page in the PDF. It adds
@@ -418,8 +418,8 @@ func (cb *CSSBuilder) newMarginBox(name string, area StyleMap, contentTokens []C
 
 	mb.imgURL = firstContentURL(contentTokens)
 	if mb.imgURL == "" {
-		if elName := firstContentElement(contentTokens); elName != "" {
-			mb.running = cb.runningElements[elName]
+		if el, ok := firstContentElement(contentTokens); ok {
+			mb.running = cb.runningElementOn(el.Value, el.Position, len(cb.frontend.Doc.Pages))
 		}
 	}
 	for _, tok := range contentTokens {

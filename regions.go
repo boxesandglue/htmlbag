@@ -148,7 +148,6 @@ func (cb *CSSBuilder) FlowText(te *frontend.Text, r Regions) error {
 		cb.reflowRebuild = false
 		cb.restorePageState(saved)
 	}()
-	cb.dropPageLevelContent()
 	if len(cb.pageNames) > 0 {
 		bag.Logger.Warn("FlowText does not support the page property, ignoring it")
 		cb.pageNames = nil
@@ -234,23 +233,6 @@ func (cb *CSSBuilder) takePageState() pageState {
 func (cb *CSSBuilder) restorePageState(s pageState) {
 	cb.pageBuf, cb.pageBufHeight = s.buf, s.bufHeight
 	cb.pageInserts, cb.pageInsertHeight = s.inserts, s.insertsHgt
-}
-
-// dropPageLevelContent drops the running elements HTMLToText took out of the
-// flow: they belong to a page, which FlowText does not make. Positioned
-// elements travel in the flow and are dropped there (pageLevel).
-// Of the running elements, only those the last HTMLToText added go: a name
-// an earlier Text captured first keeps serving that Text's pages.
-func (cb *CSSBuilder) dropPageLevelContent() {
-	if n := len(cb.textRunning); n > 0 {
-		bag.Logger.Warn("FlowText does not support running elements, dropping them", "count", n)
-		for name, added := range cb.textRunning {
-			if added {
-				delete(cb.runningElements, name)
-			}
-		}
-		cb.textRunning = nil
-	}
 }
 
 // region is one rectangle the paginator fills.
@@ -1086,6 +1068,8 @@ func (fc *flowCursor) pageLevel(ins []*Insert) []*Insert {
 			what = "float: bottom"
 		case InsertPositioned:
 			what = "position: absolute"
+		case InsertRunning:
+			what = "running elements"
 		}
 		bag.Logger.Warn("FlowText does not support " + what + ", dropping it")
 	}

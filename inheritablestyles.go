@@ -2845,11 +2845,13 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 				te.Items = append(te.Items, insertMarker{Class: floatClassFor(itm), Body: flText})
 			} else if name := runningElementName(itm); name != "" {
 				// Inline element with position: running(name) is out of
-				// flow, captured for page margin box placement. It
-				// contributes nothing to the inline run.
-				if err := cb.captureRunningElement(name, itm, ss, df, anchorPages); err != nil {
+				// flow. Its marker in the line, as a footnote call's, takes
+				// it to the page of the line for the page margin boxes.
+				ins, err := cb.captureRunningElement(name, itm, ss, df, anchorPages)
+				if err != nil {
 					return nil, err
 				}
+				te.Items = append(te.Items, newInsertMarker(ins))
 			} else {
 				warnInlinePlaceholders(itm)
 				if err := collectHorizontalNodes(cb, te, itm, ss, ss.CurrentStyle().Fontsize, ss.CurrentStyle().DefaultFontSize, df, anchorPages); err != nil {
@@ -2899,12 +2901,14 @@ func Output(cb *CSSBuilder, item *HTMLItem, ss StylesStack, df *frontend.Documen
 			}
 			if name := runningElementName(itm); name != "" {
 				// CSS GCPM running element: removed from the normal
-				// flow, stored under its name for placement into a
-				// page margin box (content: element(name)) at
-				// shipout time.
-				if err := cb.captureRunningElement(name, itm, ss, df, anchorPages); err != nil {
+				// flow. As a blockInsert it comes to the page of the
+				// block after it, which shows it in the page margin
+				// boxes with content: element(name).
+				ins, err := cb.captureRunningElement(name, itm, ss, df, anchorPages)
+				if err != nil {
 					return nil, err
 				}
+				newte.Items = append(newte.Items, blockInsert{ins})
 				continue
 			}
 			if isFloatElement(itm) {

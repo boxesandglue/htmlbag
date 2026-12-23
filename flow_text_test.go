@@ -422,8 +422,8 @@ func TestFlowTextWarnsAboutPageLevelContent(t *testing.T) {
 			if len(fe.Doc.Pages) != pages {
 				t.Errorf("FlowText made %d pages", len(fe.Doc.Pages)-pages)
 			}
-			if len(cb.runningElements) > 0 || len(cb.pageInserts[InsertPositioned]) > 0 {
-				t.Errorf("left %d running elements and %d positioned items", len(cb.runningElements), len(cb.pageInserts[InsertPositioned]))
+			if n := runningAssignments(cb); n > 0 || len(cb.pageInserts[InsertRunning]) > 0 || len(cb.pageInserts[InsertPositioned]) > 0 {
+				t.Errorf("left %d running elements and %d positioned items", n+len(cb.pageInserts[InsertRunning]), len(cb.pageInserts[InsertPositioned]))
 			}
 		})
 	}
@@ -753,10 +753,24 @@ func TestFlowTextInsideFloatTakesTheRegionsParity(t *testing.T) {
 	}
 }
 
+// runningAssignments is the number of running elements cb filed under a
+// page.
+func runningAssignments(cb *CSSBuilder) int {
+	n := 0
+	for _, strs := range cb.pageStrings {
+		for _, s := range strs {
+			if s.element != nil {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // FlowText drops the running elements of its own Text only: those an earlier
 // Text set for its pages stay, even when the flow names them again.
 func TestFlowTextKeepsEarlierRunningElements(t *testing.T) {
-	cb, _ := newFlowBuilder(t, runningFooterCSS+`.foot { position: running(foot) }`)
+	cb, fe := newFlowBuilder(t, runningFooterCSS+`.foot { position: running(foot) }`)
 	te, err := cb.HTMLToText(`<html><body>` + runningFooterHTML + fillerParagraphs(3) + `</body></html>`)
 	if err != nil {
 		t.Fatal(err)
@@ -764,16 +778,17 @@ func TestFlowTextKeepsEarlierRunningElements(t *testing.T) {
 	if err := cb.OutputPagesFromText(te); err != nil {
 		t.Fatal(err)
 	}
-	footer := cb.runningElements["pagefooter"]
+	last := len(fe.Doc.Pages)
+	footer := cb.runningElementOn("pagefooter", "first", last)
 	if footer == nil {
 		t.Fatal("OutputPagesFromText's Text left no running footer")
 	}
 	flow(t, cb, `<p>Aq</p><div class="foot">Fq</div><div class="pagefooter">Pq</div>`, wide("1000pt"))
-	if cb.runningElements["pagefooter"] != footer {
-		t.Error("FlowText dropped the footer of the earlier Text")
+	if cb.runningElementOn("pagefooter", "first", last) != footer {
+		t.Error("FlowText changed the footer of the earlier Text")
 	}
-	if _, ok := cb.runningElements["foot"]; ok {
-		t.Error("FlowText kept the running element of its own Text")
+	if runningAssignments(cb) != 1 {
+		t.Errorf("FlowText filed %d running elements, want none", runningAssignments(cb)-1)
 	}
 }
 
@@ -797,7 +812,7 @@ func TestFlowTextParseHTMLFromNodeRunning(t *testing.T) {
 	if err := cb.FlowText(te, &testRegions{sizes: []Region{wide("1000pt")}}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "does not support running elements") || len(cb.runningElements) > 0 {
-		t.Errorf("warning logged: %v, running elements left: %d", strings.Contains(buf.String(), "does not support running elements"), len(cb.runningElements))
+	if !strings.Contains(buf.String(), "does not support running elements") || runningAssignments(cb) > 0 {
+		t.Errorf("warning logged: %v, running elements left: %d", strings.Contains(buf.String(), "does not support running elements"), runningAssignments(cb))
 	}
 }
