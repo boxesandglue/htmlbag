@@ -5,7 +5,7 @@ go 1.25.0
 require (
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/boxesandglue/baseline-pdf v1.1.39
-	github.com/boxesandglue/boxesandglue v0.2.115
+	github.com/boxesandglue/boxesandglue v0.2.116
 	github.com/boxesandglue/svgreader v0.0.11
 	github.com/boxesandglue/textshape v0.0.23
 	github.com/speedata/barcode v1.1.1
